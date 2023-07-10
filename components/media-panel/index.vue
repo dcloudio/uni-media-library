@@ -21,6 +21,9 @@
     <view class="media-info-view" :class="{expend: isExpend}">
       <media-info
           :current-media="currentMedia"
+          <!-- #ifndef H5 -->
+          v-if="currentMedia"
+          <!-- #endif -->
       ></media-info>
       <view class="expend-btn" @click="expendMediaInfo" v-if="currentMedia">
         <uni-icons :type="isExpend ? 'right': 'left'" size="16" color="#fff"></uni-icons>

@@ -187,7 +187,7 @@ export default {
 }
 </script>
 
-<style>
+<style lang="scss">
   .title {
     margin-top: 30px;
     font-size: 14px;

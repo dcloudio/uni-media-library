@@ -106,7 +106,9 @@ export default {
           src: item._src,
           cover: item._cover,
           type: item.type,
-          alt: item.alt
+          alt: item.alt,
+          size: item.size,
+          duration: item.duration
         })
         return list
       }, [])

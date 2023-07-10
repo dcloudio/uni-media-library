@@ -402,7 +402,7 @@ export default {
 }
 </script>
 
-<style>
+<style lang="scss">
 .media-view {
   flex: 1;
   margin-top: 10px;
@@ -424,6 +424,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
   .icon {
     animation: rotate 1s linear infinite;
   }

@@ -42,7 +42,7 @@ async function getVideoInfo(tempFile, fileInfo) {
 export async function transformPreviewMediaList(tempFiles = []) {
   const files = []
   for (const tempFile of tempFiles) {
-    const [mediaType = '', fileType] = tempFile.type.split('/') || []
+    const [mediaType = '', fileType] = (tempFile.type || tempFile.fileType)?.split('/') || []
     const fileInfo = {
       src: tempFile.path,
       size: tempFile.size,
