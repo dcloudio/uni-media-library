@@ -5,7 +5,7 @@
         <view class="image" v-if="currentMedia.type === 'image'">
           <image
               class="img"
-              :src="currentMedia.thumb.detailCover || currentMedia.cover"
+              :src="coverImage"
               mode="aspectFill"
           ></image>
         </view>
@@ -13,7 +13,7 @@
           <video
               style="width: 100%; height: 100%;"
               :src="currentMedia.src"
-              :poster="currentMedia.thumb.detailCover"
+              :poster="coverImage"
           ></video>
         </view>
         <view class="ops" v-if="currentMedia.type === 'image'">
@@ -76,7 +76,7 @@
         </view>
         <view class="info-item">
           <view class="label">上传者</view>
-          <view class="content">{{ currentMedia.uploadUser && currentMedia.uploadUser[0].nickname || '-'}}</view>
+          <view class="content">{{ currentMedia.uploadUser && currentMedia.uploadUser[0]?.nickname || '-'}}</view>
         </view>
         <view class="info-item" style="width: 100%;">
           <view class="label">上传时间</view>
@@ -88,6 +88,8 @@
 </template>
 
 <script>
+import {generateCoverURL} from "../../common/crop";
+
 export default {
   name: "media-info",
   props: {
@@ -161,13 +163,16 @@ export default {
       const second = date.getSeconds()
 
       return `${year}年${month}月${day}日 ${hour}:${minute}:${second}`
-    }
+    },
+	  coverImage () {
+			return generateCoverURL(this.currentMedia.cover, this.currentMedia.thumbRules?.detailCover)
+	  }
   },
   methods: {
     previewImage() {
       uni.previewImage({
-        current: this.currentMedia.cover,
-        urls: [this.currentMedia.cover]
+        current: this.currentMedia.src,
+        urls: [this.currentMedia.src]
       })
     },
     onFiledChange(field) {

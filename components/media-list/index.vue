@@ -25,7 +25,7 @@
             :key="mediaItem._id"
         >
           <view class="image" v-if="mediaItem.type === 'image'">
-            <image :src="mediaItem.isUploading ? mediaItem.src: mediaItem.thumb.listCover" mode="aspectFill" class="img"></image>
+            <image :src="mediaItem.isUploading ? mediaItem.src: coverImage(mediaItem.cover, mediaItem.thumbRules?.listCover)" mode="aspectFill" class="img"></image>
           </view>
           <view class="image" v-if="mediaItem.type === 'video'">
             <video
@@ -33,9 +33,10 @@
                 :src="mediaItem.src"
                 :controls="false"
                 :show-center-play-btn="false"
+                :poster="coverImage(mediaItem.cover, mediaItem.thumbRules?.listCover)"
                 v-if="mediaItem.isUploading || /^cloud:\/\//.test(mediaItem._src)"
             ></video>
-            <image v-else :src="mediaItem.thumb.listCover" mode="aspectFill" class="img"></image>
+            <image v-else :src="coverImage(mediaItem.cover, mediaItem.thumbRules?.listCover)" mode="aspectFill" class="img"></image>
           </view>
           <view class="mask" v-if="mediaItem.isUploading">
             <view class="progress">
@@ -60,6 +61,8 @@
 </template>
 
 <script>
+import {generateCoverURL} from "../../common/crop";
+
 const db = uniCloud.database()
 
 export default {
@@ -135,6 +138,9 @@ export default {
     // #endif
   },
   methods: {
+		coverImage (url, rule) {
+			return  generateCoverURL(url, rule)
+		},
     onKeyDown (e) {
       if (e.keyCode === 16) {
         this.shiftKey = true
@@ -146,7 +152,7 @@ export default {
       }
     },
     async onMediaListLoad (data) {
-      const tcbCloudFiles = []
+      const cloudFiles = []
 
       // 保存原始图片
       data.forEach(item => {
@@ -157,38 +163,30 @@ export default {
       for (let i = 0; i < data.length; i++) {
         const media = data[i]
         if (media.src?.startsWith('cloud://')) {
-          tcbCloudFiles.push({
+	        cloudFiles.push({
             index: i,
+		        type: media.type,
             src: media.src,
             cover: media.cover,
           })
         }
       }
 
-      if (tcbCloudFiles.length) {
+      if (cloudFiles.length) {
         const res = await uniCloud.getTempFileURL({
-          fileList: [].concat.call([], ...tcbCloudFiles.map(item => [item.src, item.cover])).filter(item => item)
+          fileList: [].concat.call([], ...cloudFiles.map(item => [item.src, item.cover])).filter(item => item)
         })
 
         res.fileList.forEach(item => {
-          const cloudFile = tcbCloudFiles.find(file => file.src === item.fileID || file.cover === item.fileID)
+	        const srcTempFile = cloudFiles.find(file => file.src === item.fileID)
+	        const coverTempFile = cloudFiles.find(file => file.cover === item.fileID)
 
-          if (cloudFile) {
-            if (cloudFile.src) {
-              // 保存原始图片
-              data[cloudFile.index].src = item.tempFileURL
-              for (const cropRule in data[cloudFile.index].thumb) {
-                data[cloudFile.index].thumb[cropRule] = data[cloudFile.index].thumb[cropRule].replace(cloudFile.src, item.tempFileURL)
-              }
-            }
-            if (cloudFile.cover) {
-              // 保存原始封面
-              data[cloudFile.index].cover = item.tempFileURL
-              for (const cropRule in data[cloudFile.index].thumb) {
-                data[cloudFile.index].thumb[cropRule] = data[cloudFile.index].thumb[cropRule].replace(cloudFile.cover, item.tempFileURL)
-              }
-            }
-          }
+	        if (srcTempFile) {
+		        data[srcTempFile.index].src = item.tempFileURL
+	        }
+					if (coverTempFile) {
+						data[coverTempFile.index].cover = item.tempFileURL
+					}
         })
       }
 
@@ -366,14 +364,26 @@ export default {
     },
     async cropVideoCover (mediaIndex, url, attrs) {
       const mediaItem = this.localMediaList[mediaIndex]
-      const isTcbCloud = url.startsWith('cloud://')
+	    const isTcbCloud = url.startsWith('cloud://')
+	    const isAlipayCloud = url.startsWith('cloud://env-')
 
-      if (!mediaItem || isTcbCloud) return undefined
+      if (!mediaItem || (isTcbCloud && !isAlipayCloud)) return undefined
 
       this.localMediaList[mediaIndex].tip = '正在截取视频封面'
+	    const ossProcessRule = 'video/snapshot,t_0,f_jpg,w_0,h_0,m_fast'
+	    let cropUrl = `${url}?x-oss-process=${ossProcessRule}`
 
-      const ossProcessRule = 'video/snapshot,t_0,f_jpg,w_0,h_0,m_fast'
-      const cropUrl = `${url}?x-oss-process=${ossProcessRule}`
+	    if (isAlipayCloud) {
+		    const res = await uniCloud.getTempFileURL({
+			    fileList: [url]
+		    })
+
+		    if (res.fileList && res.fileList.length) {
+			    url = res.fileList[0].tempFileURL
+			    cropUrl = `${url}&x-oss-process=${ossProcessRule}`
+		    }
+	    }
+
       const image = await fetch(cropUrl)
       const imageBlob = await image.blob()
       const imageFile = new File([imageBlob], 'image.jpg', {type: 'image/jpeg'})
