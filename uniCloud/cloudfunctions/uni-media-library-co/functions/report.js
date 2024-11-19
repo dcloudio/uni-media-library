@@ -11,6 +11,8 @@ async function report (params) {
     resolution = {},
     duration,
     uploadUser,
+    description,
+    alt
   } = params
 
   await db.collection('uni-media-library').add({
@@ -23,6 +25,8 @@ async function report (params) {
     resolution,
     duration,
     uploadUser,
+    description,
+    alt,
     createDate: Date.now()
   })
 

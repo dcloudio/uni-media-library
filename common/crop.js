@@ -1,7 +1,14 @@
 export function generateCoverURL (url, cropRule) {
-  if (!cropRule) return url
+  if (!url || !cropRule) return url
 
-  const isQuery = url.includes('?')
+  const parsedUrl = new URL(url)
+
+  if (parsedUrl.pathname.endsWith('.webp')) {
+    return url
+  }
+
+  const isQuery = parsedUrl.search.length > 0
+
   const separator = isQuery ? '&' : '?'
 
   return url + separator + cropRule

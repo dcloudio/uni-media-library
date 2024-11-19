@@ -1,5 +1,5 @@
 async function deleteMedia (params) {
-  const {mediaIds = []} = params
+  const {mediaIds = [], deleteOriginalFile = true} = params
   const db = uniCloud.database()
 
   if (mediaIds.length <= 0) {
@@ -28,11 +28,11 @@ async function deleteMedia (params) {
         _id: db.command.in(mediaIds)
       }).remove(),
       // 删除云存储中的文件
-      mediaFileIds.length && uniCloud.deleteFile({
+      deleteOriginalFile && mediaFileIds.length && uniCloud.deleteFile({
         fileList: mediaFileIds
       }),
       // 删除云存储中的文件
-      coverFileIds.length && uniCloud.deleteFile({
+      deleteOriginalFile && coverFileIds.length && uniCloud.deleteFile({
         fileList: coverFileIds
       })
     ])

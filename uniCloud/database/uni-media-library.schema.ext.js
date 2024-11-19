@@ -38,7 +38,7 @@ function getImageCropRule (url) {
 function getThumbRules (assetsUrl) {
   const cropMediaAssetsConfig = config.cropMediaAssets || false
 
-  if (!assetsUrl || /.webp/.test(assetsUrl) || !cropMediaAssetsConfig) return {}
+  if (!cropMediaAssetsConfig) return {}
 
   return getImageCropRule(assetsUrl)
 }
