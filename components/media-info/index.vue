@@ -76,7 +76,7 @@
         </view>
         <view class="info-item">
           <view class="label">上传者</view>
-          <view class="content">{{ currentMedia.uploadUser && currentMedia.uploadUser[0]?.nickname || '-'}}</view>
+          <view class="content">{{ currentMedia.uploadUser && currentMedia.uploadUser[0] && currentMedia.uploadUser[0].nickname || '-'}}</view>
         </view>
         <view class="info-item" style="width: 100%;">
           <view class="label">上传时间</view>

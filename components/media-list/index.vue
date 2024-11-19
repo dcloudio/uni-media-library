@@ -26,7 +26,7 @@
 				>
 					<view class="image" v-if="mediaItem.type === 'image'">
 						<image
-							:src="mediaItem.isUploading ? mediaItem.src: coverImage(mediaItem.cover, mediaItem.thumbRules?.listCover)"
+							:src="mediaItem.isUploading ? mediaItem.src: coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)"
 							mode="aspectFill" class="img"></image>
 					</view>
 					<view class="image" v-if="mediaItem.type === 'video'">
@@ -35,10 +35,10 @@
 							:src="mediaItem.src"
 							:controls="false"
 							:show-center-play-btn="false"
-							:poster="coverImage(mediaItem.cover, mediaItem.thumbRules?.listCover)"
+							:poster="coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)"
 							v-if="mediaItem.isUploading || /^cloud:\/\//.test(mediaItem._src)"
 						></video>
-						<image v-else :src="coverImage(mediaItem.cover, mediaItem.thumbRules?.listCover)" mode="aspectFill"
+						<image v-else :src="coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)" mode="aspectFill"
 						       class="img"></image>
 					</view>
 					<view class="mask" v-if="mediaItem.isUploading">
