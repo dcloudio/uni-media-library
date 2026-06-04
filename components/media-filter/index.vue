@@ -1,15 +1,6 @@
 <template>
 	<view class="media-filter-warp">
 		<view class="filter-options">
-			<button
-				type="primary"
-				size="mini"
-				@click="$emit('onUploadMedia')"
-			>
-				<uni-icons type="cloud-upload" size="14" color="#fff"></uni-icons>
-				<text>上传</text>
-			</button>
-			<div class="split"></div>
 			<!--      <uni-data-select-->
 			<!--          v-model="mediaGroup"-->
 			<!--          class="group-select"-->
@@ -21,13 +12,40 @@
 				suffixIcon="search"
 				placeholder="搜索所有媒体..."
 				@iconClick="search"
-				@blur="search"
+				@confirm="search"
 			></uni-easyinput>
 		</view>
-		<view style="flex: 1;"></view>
+		<view class="filter-spacer"></view>
 		<view class="select-options" v-if="isSelected">
-			<button type="default" size="mini" @click="$emit('onCancelSelect')">取消选中({{ selectedCount }})</button>
-			<button type="warn" size="mini" @click="deleteMedia">删除</button>
+			<media-button type="default" size="small" @click="$emit('onCancelSelect')">
+				取消选中 ({{ selectedCount }})
+			</media-button>
+			<media-button type="default" size="small" icon="compose" @click="openTagPopup">
+				设置标签
+			</media-button>
+			<media-button type="warn" size="small" icon="trash" @click="deleteMedia">
+				删除资源
+			</media-button>
+			<uni-popup ref="tagPopup" type="dialog">
+				<uni-popup-dialog
+					:title="`为${selectedCount}项资源设置标签`"
+					confirmText="确定"
+					cancelText="取消"
+					:before-close="true"
+					@close="closeTagPopup"
+					@confirm="confirmTags"
+				>
+					<view class="batch-tag-dialog">
+						<checkbox-group class="batch-tag-list" @change="onTagCheckChange">
+							<label class="batch-tag-item" v-for="tag in tags" :key="tag._id">
+								<checkbox color="#1677ff" :value="tag._id" :checked="selectedTagIds.includes(tag._id)" />
+								<text>{{ tag.name }}</text>
+							</label>
+						</checkbox-group>
+						<view class="batch-tag-empty" v-if="!tags.length">暂无标签</view>
+					</view>
+				</uni-popup-dialog>
+			</uni-popup>
 			<uni-popup ref="popup" type="dialog">
 				<uni-popup-dialog
 					:title="`删除${selectedCount}项媒体资源?`"
@@ -52,11 +70,21 @@
 </template>
 
 <script>
+import {getMediaLibraryCo} from "../../common/cloud-object";
+import MediaButton from "../media-button/index.vue";
+
 export default {
 	name: "media-filter",
-	emits: ['onUploadMedia', 'onSearch', 'onCancelSelect', 'onDeleteSelect'],
+	components: {
+		MediaButton
+	},
+	emits: ['onUploadMedia', 'onSearch', 'onCancelSelect', 'onDeleteSelect', 'onBatchSetTags'],
 	props: {
 		selectMediaItems: {
+			type: Array,
+			default: () => []
+		},
+		tags: {
 			type: Array,
 			default: () => []
 		}
@@ -74,7 +102,8 @@ export default {
 			mediaGroup: '',
 			keyword: '',
 			lastKeyword: '',
-			deleteOriFileChecked: true
+			deleteOriFileChecked: true,
+			selectedTagIds: []
 		}
 	},
 	methods: {
@@ -98,6 +127,28 @@ export default {
 		deleteMedia() {
 			this.$refs.popup.open()
 		},
+		openTagPopup() {
+			this.selectedTagIds = []
+			this.$refs.tagPopup.open()
+		},
+		closeTagPopup() {
+			this.selectedTagIds = []
+			this.$refs.tagPopup.close()
+		},
+		onTagCheckChange(e) {
+			this.selectedTagIds = e.detail.value || []
+		},
+		confirmTags() {
+			if (!this.selectedTagIds.length) {
+				uni.showToast({ title: '请选择标签', icon: 'none' })
+				return
+			}
+			this.$emit('onBatchSetTags', {
+				mediaIds: this.selectMediaItems.map(item => item._id),
+				tagIds: [...this.selectedTagIds]
+			})
+			this.closeTagPopup()
+		},
 		async confirm() {
 			if (this.selectedCount > 50) {
 				uni.showToast({
@@ -107,7 +158,7 @@ export default {
 				return
 			}
 
-			const uniMediaLibraryCo = uniCloud.importObject('uni-media-library-co', {
+			const uniMediaLibraryCo = getMediaLibraryCo({
 				loadingOptions: {
 					title: "正在删除",
 					mask: true
@@ -130,38 +181,119 @@ export default {
 .media-filter-warp {
 	display: flex;
 	align-items: center;
+	padding: 12px;
+	gap: 12px;
 
 	.split {
 		width: 1px;
 		height: 14px;
-		background: #f1f1f1;
+		background: #f0f0f0;
 		margin: 0 5px;
 	}
 
 	.filter-options {
 		display: flex;
 		align-items: center;
-		gap: 5px;
+		gap: 8px;
+		min-width: 0;
 
-		.search-input, .group-select {
-			min-width: 200px;
+		.search-input {
+			min-width: 260px;
+
+			.uni-easyinput__content {
+				background-color: #fafafa !important;
+				border-color: #e4e4e7 !important;
+				border-radius: 6px !important;
+				transition: all 0.3s;
+
+				&:focus-within {
+					background-color: #fff !important;
+					border-color: #1677ff !important;
+					box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1) !important;
+				}
+			}
 		}
+	}
+
+	.filter-spacer {
+		flex: 1;
+		min-width: 0;
 	}
 
 	.select-options {
 		display: flex;
 		align-items: center;
-		gap: 5px;
+		gap: 12px;
+		flex-shrink: 0;
+	}
+}
+
+.batch-tag-dialog {
+	min-width: 260px;
+	max-width: 360px;
+}
+
+.batch-tag-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	max-height: 220px;
+	overflow-y: auto;
+}
+
+.batch-tag-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 5px 8px 5px 4px;
+	border: 1px solid #f0f0f0;
+	border-radius: 6px;
+	font-size: 13px;
+	color: #595959;
+	cursor: pointer;
+
+	checkbox {
+		transform: scale(0.72);
+	}
+}
+
+.batch-tag-empty {
+	padding: 24px 0;
+	text-align: center;
+	font-size: 13px;
+	color: #bfbfbf;
+}
+
+@media screen and (max-width: 1120px) {
+	.media-filter-warp {
+		flex-wrap: wrap;
+		align-items: stretch;
+
+		.filter-options {
+			width: 100%;
+
+			.search-input {
+				width: 100%;
+				min-width: 0;
+			}
+		}
+
+		.filter-spacer {
+			display: none;
+		}
+
+		.select-options {
+			width: 100%;
+			flex-wrap: wrap;
+			gap: 8px;
+		}
 	}
 }
 
 @media screen and (max-width: 768px) {
 	.media-filter-warp {
-		flex-direction: column;
-		align-items: flex-start;
-
 		.select-options {
-			margin-top: 15px;
+			gap: 8px;
 		}
 	}
 }

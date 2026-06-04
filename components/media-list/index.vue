@@ -10,7 +10,7 @@
 			:collection="collection"
 			orderby="createDate desc"
 			loadtime="manual"
-			:page-size="50"
+			:page-size="pageSize"
 			@load="onMediaListLoad"
 		>
 			<view v-if="(loading || processing) && pagination.current === 1" class="loading">
@@ -26,7 +26,8 @@
 				>
 					<view class="image" v-if="mediaItem.type === 'image'">
 						<image
-							:src="mediaItem.isUploading ? mediaItem.src: coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)"
+							:src="coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)"
+							lazy-load
 							mode="aspectFill" class="img"></image>
 					</view>
 					<view class="image" v-if="mediaItem.type === 'video'">
@@ -36,28 +37,36 @@
 							:controls="false"
 							:show-center-play-btn="false"
 							:poster="coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)"
-							v-if="mediaItem.isUploading || /^cloud:\/\//.test(mediaItem._src)"
+							v-if="/^cloud:\/\//.test(mediaItem._src)"
 						></video>
-						<image v-else :src="coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)" mode="aspectFill"
-						       class="img"></image>
-					</view>
-					<view class="mask" v-if="mediaItem.isUploading">
-						<view class="progress">
-							<view class="inner" :style="{width: mediaItem.percent + '%'}"></view>
+						<image
+							v-else
+							:src="coverImage(mediaItem.cover, mediaItem.thumbRules && mediaItem.thumbRules.listCover)"
+							lazy-load
+							mode="aspectFill"
+							class="img"></image>
+						<view class="video-mask">
+							<view class="video-type-badge">
+								<uni-icons type="videocam" size="13" color="#fff"></uni-icons>
+								<text>视频</text>
+							</view>
+							<view class="video-play-icon">
+								<view class="video-play-triangle"></view>
+							</view>
+							<view class="video-duration">{{ formatDuration(mediaItem.duration) }}</view>
 						</view>
-						<view :class="{tip: true, error: mediaItem.status === 'failed'}">{{ mediaItem.tip }}</view>
 					</view>
 				</view>
 			</view>
 			<view class="media-library-isnull" v-else>
 				<uni-icons type="images" size="60" color="#ccc"></uni-icons>
 				<view class="text">媒体库资源为空，是否上传资源？</view>
-				<button
+				<media-button
 					type="primary"
-					size="mini"
+					size="small"
+					icon="cloud-upload"
 					@click="$emit('onUploadMedia');"
-				>上传媒体资源
-				</button>
+				>上传媒体资源</media-button>
 			</view>
 		</unicloud-db>
 
@@ -66,13 +75,18 @@
 
 <script>
 import {generateCoverURL} from "../../common/crop";
+import {getMediaLibraryCo} from "../../common/cloud-object";
+import MediaButton from "../media-button/index.vue";
 
 const db = uniCloud.database()
 
 export default {
 	name: "media-list",
+	components: {
+		MediaButton
+	},
 	emits: ['onSelect', 'onUploadMedia'],
-	expose: ['cancelAllSelected', 'deleteSelectedMedia', 'chooseFiles', 'mediaUploadProgress', 'mediaUploadSuccess', 'mediaUploadFailed'],
+	expose: ['cancelAllSelected', 'deleteSelectedMedia', 'loadMediaList', 'batchSetTags'],
 	props: {
 		mediaType: {
 			type: String,
@@ -80,17 +94,24 @@ export default {
 		},
 		mediaGroup: String,
 		keyword: String,
-		selectedCount: Number
+		tagFilter: String,
+		selectedCount: Number,
+		autoLoad: {
+			type: Boolean,
+			default: true
+		}
 	},
 	data() {
 		return {
-			lastId: null,
 			lastSelectedIndex: 0,
 			remoteMediaList: [],
-			localMediaList: [],
 			shiftKey: false,
-			isUploading: false,
-			processing: true
+			processing: true,
+			loadingMore: false,
+			fillingViewport: false,
+			noMore: false,
+			pageSize: 50,
+			loadId: 0
 		}
 	},
 	watch: {
@@ -98,6 +119,9 @@ export default {
 			this.loadMediaList(true)
 		},
 		keyword() {
+			this.loadMediaList(true)
+		},
+		tagFilter() {
 			this.loadMediaList(true)
 		}
 	},
@@ -109,7 +133,7 @@ export default {
 			]
 		},
 		mediaList() {
-			return this.localMediaList.concat(this.remoteMediaList)
+			return this.remoteMediaList
 		},
 		mediaListWhere() {
 			const cond = []
@@ -125,11 +149,17 @@ export default {
 				cond.push(`${new RegExp(this.keyword, 'i')}.test(description)`)
 			}
 
-			return cond.join('&')
+			if (this.tagFilter) {
+				cond.push(`tags=="${this.tagFilter}"`)
+			}
+
+			return cond.join('&&')
 		}
 	},
 	mounted() {
-		this.loadMediaList()
+		if (this.autoLoad) {
+			this.loadMediaList()
+		}
 		// #ifdef H5
 		document.addEventListener('keydown', this.onKeyDown)
 		document.addEventListener('keyup', this.onKeyUp)
@@ -145,6 +175,21 @@ export default {
 		coverImage(url, rule) {
 			return generateCoverURL(url, rule)
 		},
+		formatDuration(duration) {
+			const totalSeconds = Math.floor(Number(duration) || 0)
+			if (totalSeconds <= 0) return '视频'
+
+			const hours = Math.floor(totalSeconds / 3600)
+			const minutes = Math.floor((totalSeconds % 3600) / 60)
+			const seconds = totalSeconds % 60
+			const pad = value => String(value).padStart(2, '0')
+
+			if (hours > 0) {
+				return `${hours}:${pad(minutes)}:${pad(seconds)}`
+			}
+
+			return `${minutes}:${pad(seconds)}`
+		},
 		onKeyDown(e) {
 			if (e.keyCode === 16) {
 				this.shiftKey = true
@@ -155,8 +200,9 @@ export default {
 				this.shiftKey = false
 			}
 		},
-		async onMediaListLoad(data) {
+		async onMediaListLoad(data = []) {
 			const cloudFiles = []
+			const qiniuFiles = []
 
 			// 保存原始图片
 			data.forEach(item => {
@@ -168,6 +214,13 @@ export default {
 				const media = data[i]
 				if (media.src?.startsWith('cloud://')) {
 					cloudFiles.push({
+						index: i,
+						type: media.type,
+						src: media.src,
+						cover: media.cover,
+					})
+				} else if (media.src?.startsWith('qiniu://')) {
+					qiniuFiles.push({
 						index: i,
 						type: media.type,
 						src: media.src,
@@ -196,8 +249,33 @@ export default {
 				})
 			}
 
+			if (qiniuFiles.length) {
+				try {
+					const res = await getMediaLibraryCo().getTempFileURL({
+						fileList: [].concat.call([], ...qiniuFiles.map(item => [item.src, item.cover])).filter(Boolean)
+					})
+					if (res.data?.fileList) {
+						res.data.fileList.forEach(item => {
+							const srcFile = qiniuFiles.find(file => file.src === item.fileID)
+							const coverFile = qiniuFiles.find(file => file.cover === item.fileID)
+							if (srcFile) {
+								data[srcFile.index].src = item.tempFileURL
+							}
+							if (coverFile) {
+								data[coverFile.index].cover = item.tempFileURL
+							}
+						})
+					}
+				} catch (e) {
+					console.error('解析扩展存储URL失败', e)
+				}
+			}
+
 			this.remoteMediaList = this.remoteMediaList.concat(data)
+			this.noMore = data.length < this.pageSize
+			this.loadingMore = false
 			this.processing = false
+			this.$nextTick(() => this.ensureViewportFilled())
 		},
 		async getMediaAssetTempURLs(listSet) {
 			const limit = 30
@@ -218,24 +296,46 @@ export default {
 			return res
 		},
 		loadMediaList(reset = false) {
-			// 重新加载媒体库列表清空上传列表
 			if (reset) {
-				this.localMediaList = []
+				this.remoteMediaList = []
 				this.cancelAllSelected()
+				this.loadId++
 			}
 
 			this.processing = true
-			this.remoteMediaList = []
+			this.loadingMore = false
+			this.fillingViewport = false
+			this.noMore = false
 			this.$nextTick(() => this.$refs.mediaUdb.loadData({
 				clear: reset
 			}))
 		},
 		loadMore() {
+			if (this.noMore || this.loadingMore || this.processing) return
+
+			this.loadingMore = true
 			this.$refs.mediaUdb.loadMore()
 		},
-		onSelect(index) {
-			if (this.isUploading) return
+		ensureViewportFilled() {
+			if (this.fillingViewport || this.noMore || this.loadingMore || !this.mediaList.length) return
 
+			this.fillingViewport = true
+			this.$nextTick(() => {
+				const query = uni.createSelectorQuery().in(this)
+				query.select('.media-view').boundingClientRect()
+				query.select('.items').boundingClientRect()
+				query.exec((rects) => {
+					this.fillingViewport = false
+					const [viewRect, itemsRect] = rects || []
+
+					if (!viewRect || !itemsRect) return
+					if (itemsRect.height <= viewRect.height + 1) {
+						this.loadMore()
+					}
+				})
+			})
+		},
+		onSelect(index) {
 			let minIndex = index
 			let maxIndex = index
 			// shift 多选
@@ -284,8 +384,6 @@ export default {
 			})
 		},
 		cancelAllSelected() {
-			if (this.isUploading) return
-
 			for (const mediaItem of this.mediaList) {
 				if (mediaItem.active || mediaItem.selected) {
 					this.$set(mediaItem, 'active', false)
@@ -297,8 +395,6 @@ export default {
 			})
 		},
 		deleteSelectedMedia(mediaIds) {
-			if (this.isUploading) return
-
 			for (const id of mediaIds) {
 				const index = this.remoteMediaList.findIndex(item => item._id === id)
 				this.remoteMediaList.splice(index, 1)
@@ -308,142 +404,46 @@ export default {
 				this.$emit('onSelect', [])
 			})
 		},
-		chooseFiles(files = []) {
-			if (this.isUploading) return
+		async batchSetTags({ mediaIds = [], tagIds = [] }) {
+			if (!mediaIds.length || !tagIds.length) return
 
-			this.isUploading = true
-			this.localMediaList = files.map(file => {
-				return {
-					...file,
-					src: file.thumbUrl,
-					type: file.mediaType,
-					isUploading: true,
-					tip: '等待上传'
-				}
-			})
-		},
-		mediaUploadProgress(file) {
-			const mediaItemIndex = this.localMediaList.findIndex(item => item.originUrl === file.originUrl)
-
-			if (mediaItemIndex < 0) return
-
-			this.localMediaList[mediaItemIndex].tip = '正在上传'
-			this.localMediaList[mediaItemIndex].status = file.status
-			this.localMediaList[mediaItemIndex].percent = file.percent
-		},
-		async mediaUploadSuccess(files) {
-			const failedFiles = files.filter(file => file.status !== 'uploaded')
-
-			if (failedFiles.length) return
-
-			for (const file of files) {
-				const mediaItemIndex = this.localMediaList.findIndex(item => item.originUrl === file.originUrl)
-				const mediaItem = this.localMediaList[mediaItemIndex]
-
-				if (mediaItemIndex < 0) continue
-
-				const attrs = {
-					cover: file.url, // 媒体资源封面
-					...(file.attributes || {})
-				}
-
-				if (mediaItem.type === 'video') {
-					// 截取视频封面
-					await this.cropVideoCover(mediaItemIndex, file.url, attrs)
-				}
-
-				// 上报媒体库
-				await this.reportFunction(mediaItemIndex, file.url, attrs)
-
-				this.localMediaList[mediaItemIndex].thumbUrl = file.url
-				this.localMediaList[mediaItemIndex].tip = '上传成功'
-				this.localMediaList[mediaItemIndex].status = file.status
-			}
-
-			this.isUploading = false
-
-			// 上传完成重新加载媒体库
-			this.loadMediaList(true)
-		},
-		async mediaUploadFailed (file) {
-			const mediaItemIndex = this.localMediaList.findIndex(item => item.originUrl === file.originUrl)
-
-			if (mediaItemIndex < 0) return
-
-			this.localMediaList[mediaItemIndex].tip = `上传失败: ${file.error?.message ?? '未知错误'}`
-			this.localMediaList[mediaItemIndex].status = file.status
-		},
-		async reportFunction(mediaIndex, url, attrs = {}) {
-			const mediaItem = this.localMediaList[mediaIndex]
-			if (!mediaItem) return
-
-			this.localMediaList[mediaIndex].tip = '正在添加至媒体库'
-
-			const uniMediaLibraryCo = uniCloud.importObject('uni-media-library-co', {
-				customUI: true
+			uni.showLoading({
+				title: '正在设置标签',
+				mask: true
 			})
 
-			await uniMediaLibraryCo.report({
-				src: url,
-				type: mediaItem.type,
-				originalName: mediaItem.name,
-				fileType: mediaItem.fileType,
-				size: mediaItem.size,
-				resolution: {
-					width: attrs.width || 0,
-					height: attrs.height || 0
-				},
-				duration: attrs.duration || 0,
-				uploadUser: uniCloud.getCurrentUserInfo().uid,
-				...attrs
-			})
-		},
-		async cropVideoCover(mediaIndex, url, attrs) {
-			const mediaItem = this.localMediaList[mediaIndex]
-			const isTcbCloud = url.startsWith('cloud://')
-			const isAlipayCloud = url.startsWith('cloud://env-')
+			try {
+				const uniMediaLibraryCo = getMediaLibraryCo()
+				const res = await uniMediaLibraryCo.batchAddTagsToMedia({ mediaIds, tagIds })
+				const addedTagCounts = res.data?.addedTagCounts || {}
+				const addedCount = res.data?.addedCount || 0
 
-			if (!mediaItem || (isTcbCloud && !isAlipayCloud)) return undefined
+				for (const mediaItem of this.remoteMediaList) {
+					if (!mediaIds.includes(mediaItem._id)) continue
+					const oldTags = Array.isArray(mediaItem.tags) ? mediaItem.tags : []
+					this.$set(mediaItem, 'tags', Array.from(new Set(oldTags.concat(tagIds))))
+				}
 
-			this.localMediaList[mediaIndex].tip = '正在截取视频封面'
-			const ossProcessRule = 'video/snapshot,t_0,f_jpg,w_0,h_0,m_fast'
-			let cropUrl = `${url}?x-oss-process=${ossProcessRule}`
-
-			if (isAlipayCloud) {
-				const res = await uniCloud.getTempFileURL({
-					fileList: [url]
+				this.$nextTick(() => {
+					this.$emit('onSelect', this.mediaList.filter(item => item.selected || item.active))
+				})
+				uni.showToast({
+					title: addedCount > 0 ? '标签设置成功' : '所选资源已包含这些标签',
+					icon: 'none'
 				})
 
-				if (res.fileList && res.fileList.length) {
-					url = res.fileList[0].tempFileURL
-					cropUrl = `${url}&x-oss-process=${ossProcessRule}`
-				}
+				return { addedTagCounts }
+			} catch (e) {
+				console.error('Batch set tags failed', e)
+				uni.showToast({
+					title: '设置标签失败',
+					icon: 'none'
+				})
+				throw e
+			} finally {
+				uni.hideLoading()
 			}
-
-			const image = await fetch(cropUrl)
-			const imageBlob = await image.blob()
-			const imageFile = new File([imageBlob], 'image.jpg', {type: 'image/jpeg'})
-			const imageBlobUrl = await this.file2blob(imageFile)
-
-			const uploadRes = await uniCloud.uploadFile({
-				filePath: imageBlobUrl,
-				cloudPath: `uni-media-library/video-cover-${Date.now() + Math.round(Math.random() * 10000)}.jpg`,
-				fileType: 'image'
-			})
-
-			attrs.cover = uploadRes.fileID
 		},
-		file2blob(file) {
-			let url
-			if (window.createObjectURL !== undefined) {
-				url = window.createObjectURL(file);
-			} else if (window.URL !== undefined) {
-				url = window.URL.createObjectURL(file);
-			} else if (window.webkitURL !== undefined) {
-				url = window.webkitURL.createObjectURL(file);
-			}
-			return url
-		}
 	}
 }
 </script>
@@ -451,13 +451,14 @@ export default {
 <style lang="scss">
 .media-view {
 	flex: 1;
-	margin-top: 10px;
 	overflow-y: auto;
 
 	.items {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+		gap: 14px;
+		align-items: start;
+		padding: 12px;
 	}
 }
 
@@ -479,28 +480,54 @@ export default {
 }
 
 .media-item {
-	--row-media-item: 7;
-	width: calc(100% / var(--row-media-item) - (((var(--row-media-item) - 1) * 10px) / (var(--row-media-item)) + 0.01px));
-	border: #f5f5f5 solid 5px;
-	border-radius: 6px;
+	width: 100%;
+	aspect-ratio: 1;
+	background: #fff;
+	border-radius: 10px;
 	box-sizing: border-box;
 	cursor: pointer;
 	position: relative;
 	overflow: hidden;
-	transition: border-color .25s;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+	transition: box-shadow .2s, transform .2s;
+
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: 2;
+		pointer-events: none;
+		border-radius: 9px;
+		box-shadow: inset 0 0 0 0 rgba(22, 119, 255, 0);
+		transition: box-shadow .2s;
+	}
+
+	&:hover {
+		box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+		transform: translateY(-1px);
+	}
 
 	&.selected {
-		border-color: rgba(41, 121, 255, .5);
+		box-shadow: 0 0 0 2px rgba(22, 119, 255, .12);
+
+		&::after {
+			box-shadow: inset 0 0 0 4px rgba(22, 119, 255, .65);
+		}
 	}
 
 	&.active {
-		border-color: #2979ff;
+		box-shadow: 0 0 0 2px rgba(22, 119, 255, .2), 0 8px 20px rgba(0, 0, 0, 0.08);
+
+		&::after {
+			box-shadow: inset 0 0 0 4px #1677ff;
+		}
 	}
 
 	.image {
-		height: 0;
-		padding-bottom: 100%;
+		width: 100%;
+		height: 100%;
 		position: relative;
+		background: #f5f5f5;
 
 		.img, .v {
 			position: absolute;
@@ -508,48 +535,68 @@ export default {
 			left: 0;
 			width: 100%;
 			height: 100%;
-			border-radius: 4px;
+			display: block;
 		}
-	}
 
-	.mask {
-		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		z-index: 1;
-		background: rgba(0, 0, 0, .5);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
+		.video-mask {
+			position: absolute;
+			inset: 0;
+			z-index: 1;
+			pointer-events: none;
+			background: linear-gradient(180deg, rgba(0, 0, 0, .28) 0%, rgba(0, 0, 0, 0) 38%, rgba(0, 0, 0, .42) 100%);
+		}
 
-		.tip {
-			font-size: 12px;
+		.video-type-badge,
+		.video-duration {
+			position: absolute;
+			display: flex;
+			align-items: center;
+			height: 24px;
+			padding: 0 7px;
+			border-radius: 6px;
+			background: rgba(0, 0, 0, .58);
 			color: #fff;
-			margin-top: 5px;
-			&.error {
-				color: red;
-				text-align: center;
-			}
+			font-size: 12px;
+			line-height: 1;
+			backdrop-filter: blur(4px);
+			box-sizing: border-box;
 		}
-	}
 
-	.progress {
-		width: 80%;
-		height: 4px;
-		border-radius: 2px;
-		background: #fff;
-		position: relative;
-		overflow: hidden;
+		.video-type-badge {
+			top: 8px;
+			left: 8px;
+			gap: 3px;
+		}
 
-		.inner {
+		.video-duration {
+			right: 8px;
+			bottom: 8px;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.video-play-icon {
+			position: absolute;
+			top: 50%;
+			left: 50%;
+			width: 40px;
+			height: 40px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			border-radius: 50%;
+			background: rgba(0, 0, 0, .42);
+			box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+			transform: translate(-50%, -50%);
+			backdrop-filter: blur(4px);
+		}
+
+		.video-play-triangle {
 			width: 0;
-			height: 100%;
-			border-radius: 2px;
-			transition: width .3s;
-			background: #2979ff;
+			height: 0;
+			margin-left: 3px;
+			border-top: 9px solid transparent;
+			border-bottom: 9px solid transparent;
+			border-left: 13px solid #fff;
 		}
 	}
 }
@@ -577,8 +624,11 @@ export default {
 }
 
 @media screen and (max-width: 768px) {
-	.media-item {
-		--row-media-item: 3;
+	.media-view {
+		.items {
+			grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+			gap: 10px;
+		}
 	}
 }
 

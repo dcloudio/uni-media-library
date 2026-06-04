@@ -2,14 +2,13 @@
 	<view class="wrap">
 		<view class="media-filter-warp">
 			<view class="filter-options">
-				<button
+				<media-button
 					type="primary"
-					size="mini"
+					size="small"
+					icon="download"
 					@click="$emit('onCopyToMediaLibrary', selectedImages)"
 					:disabled="selectedCount <= 0"
-				>
-					<text>复制到媒体库</text>
-				</button>
+				>添加到上传列表</media-button>
 				<div class="split"></div>
 				<uni-easyinput
 					v-model="keyword"
@@ -24,6 +23,7 @@
 		<scroll-view
 			class="media-view"
 			scroll-y
+			enable-flex
 			@scrolltolower="loadMore"
 		>
 			<view v-if="loading && page === 1" class="loading">
@@ -46,13 +46,14 @@
 			</view>
 			<view class="media-library-isnull" v-else>
 				<uni-icons type="images" size="60" color="#ccc"></uni-icons>
-				<view class="text">搜索免费的素材使用吧！</view>
+				<view class="text">输入关键词，查找可用的免费素材</view>
 			</view>
 		</scroll-view>
 	</view>
 </template>
 
 <script>
+import MediaButton from "../media-button/index.vue";
 
 const uniMediaLibraryCo = uniCloud.importObject('uni-media-library-co', {
 	customUI: true
@@ -60,6 +61,9 @@ const uniMediaLibraryCo = uniCloud.importObject('uni-media-library-co', {
 
 export default {
 	name: "image-library-panel",
+	components: {
+		MediaButton
+	},
 	emits: ['onCopyToMediaLibrary'],
 	expose: [],
 	props: {
@@ -72,6 +76,8 @@ export default {
 			page: 1,
 			pageSize: 30,
 			list: [],
+			fillingViewport: false,
+			noMore: false,
 		}
 	},
 	watch: {
@@ -91,6 +97,8 @@ export default {
 		search () {
 			if (this.loading) return
 
+			this.noMore = false
+			this.fillingViewport = false
 			if (this.page === 1) {
 				this.loadList()
 			} else {
@@ -119,16 +127,39 @@ export default {
 				this.loading = false
 			}
 
+			const list = res.data || []
 			if (this.page === 1) {
-				this.list = res.data
+				this.list = list
 			} else {
-				this.list = [...this.list, ...res.data]
+				this.list = [...this.list, ...list]
 			}
+
+			this.noMore = list.length < this.pageSize
+			setTimeout(() => this.ensureViewportFilled(), 0)
 		},
 		loadMore () {
-			if (!this.loading) {
+			if (!this.loading && !this.noMore) {
 				this.page += 1
 			}
+		},
+		ensureViewportFilled() {
+			if (this.fillingViewport || this.noMore || this.loading || !this.list.length) return
+
+			this.fillingViewport = true
+			this.$nextTick(() => {
+				const query = uni.createSelectorQuery().in(this)
+				query.select('.media-view').boundingClientRect()
+				query.select('.items').boundingClientRect()
+				query.exec((rects) => {
+					this.fillingViewport = false
+					const [viewRect, itemsRect] = rects || []
+
+					if (!viewRect || !itemsRect) return
+					if (itemsRect.height <= viewRect.height + 1) {
+						this.loadMore()
+					}
+				})
+			})
 		},
 		onSelect(index) {
 			if (this.loading) return
@@ -143,21 +174,24 @@ export default {
 <style lang="scss">
 .wrap {
 	flex: 1;
-	padding: 10px;
 	display: flex;
 	flex-direction: column;
 	user-select: none;
-	min-height: 0;
+	height: 100%;
+	box-sizing: border-box;
 }
 .media-view {
 	flex: 1;
-	margin-top: 10px;
-	overflow-y: auto;
+	box-sizing: border-box;
+	display: flex;
+	min-height: 0;
 
 	.items {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+		gap: 14px;
+		align-items: start;
+		padding: 10px;
 	}
 }
 
@@ -179,24 +213,46 @@ export default {
 }
 
 .media-item {
-	--row-media-item: 7;
-	width: calc(100% / var(--row-media-item) - (((var(--row-media-item) - 1) * 10px) / (var(--row-media-item)) + 0.01px));
-	border: #f5f5f5 solid 5px;
-	border-radius: 6px;
+	width: 100%;
+	aspect-ratio: 1;
+	background: #fff;
+	border-radius: 10px;
 	box-sizing: border-box;
 	cursor: pointer;
 	position: relative;
 	overflow: hidden;
-	transition: border-color .25s;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+	transition: box-shadow .2s, transform .2s;
+
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: 2;
+		pointer-events: none;
+		border-radius: 9px;
+		box-shadow: inset 0 0 0 0 rgba(22, 119, 255, 0);
+		transition: box-shadow .2s;
+	}
+
+	&:hover {
+		box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+		transform: translateY(-1px);
+	}
 
 	&.selected {
-		border-color: #2979ff;
+		box-shadow: 0 0 0 2px rgba(22, 119, 255, .16), 0 8px 20px rgba(0, 0, 0, 0.08);
+
+		&::after {
+			box-shadow: inset 0 0 0 5px #1677ff;
+		}
 	}
 
 	.image {
-		height: 0;
-		padding-bottom: 100%;
+		width: 100%;
+		height: 100%;
 		position: relative;
+		background: #f5f5f5;
 
 		.img, .v {
 			position: absolute;
@@ -204,7 +260,7 @@ export default {
 			left: 0;
 			width: 100%;
 			height: 100%;
-			border-radius: 4px;
+			display: block;
 		}
 	}
 
@@ -261,6 +317,7 @@ export default {
 .media-filter-warp {
 	display: flex;
 	align-items: center;
+	padding: 10px;
 
 	.split {
 		width: 1px;
@@ -308,32 +365,11 @@ export default {
 }
 
 @media screen and (max-width: 768px) {
-	.media-item {
-		--row-media-item: 3;
-	}
-}
-
-@media screen and (min-width: 768px) {
-	.media-item {
-		--row-media-item: 5;
-	}
-}
-
-@media screen and (min-width: 1360px) {
-	.media-item {
-		--row-media-item: 7;
-	}
-}
-
-@media screen and (min-width: 1920px) {
-	.media-item {
-		--row-media-item: 10;
-	}
-}
-
-@media screen and (min-width: 2560px) {
-	.media-item {
-		--row-media-item: 15;
+	.media-view {
+		.items {
+			grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+			gap: 10px;
+		}
 	}
 }
 </style>

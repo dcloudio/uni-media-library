@@ -2,7 +2,7 @@
 	<view class="btn-wrap">
 		<view class="free-media-button" @click="showMenu = !showMenu">
 			<image-library-logos :provider="provider" />
-			<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down"><path d="m6 9 6 6 6-6"/></svg>
+			<text class="ri-arrow-down-s-line dropdown-icon"></text>
 		</view>
 		<view class="list-panel" v-if="showMenu">
 			<view
@@ -38,7 +38,7 @@ export default {
 		return {
 			providers: [{
 				provider: 'internal',
-				name: '内置媒体库'
+				name: '媒体库'
 			}],
 			showMenu: false
 		}
@@ -68,6 +68,8 @@ export default {
 </script>
 
 <style scoped lang="scss">
+@import "../../font/remixicon.css";
+
 .btn-wrap {
 	position: relative;
 }
@@ -84,13 +86,11 @@ export default {
 	&:hover {
 		background-color: #ebebeb;
 	}
-	svg {
-		width: 20px;
-		height: 20px;
-		margin-right: 5px;
-		&:last-child {
-			margin-right: 0;
-		}
+	.dropdown-icon {
+		font-size: 20px;
+		line-height: 1;
+		margin-right: 0;
+		color: currentColor;
 	}
 }
 .list-panel {
