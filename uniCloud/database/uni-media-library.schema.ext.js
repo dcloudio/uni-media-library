@@ -11,6 +11,10 @@ const coverCropRule = {
   tencent: {
     listCover: 'imageMogr2/thumbnail/!150x150r/quality/80',
     detailCover: 'imageMogr2/thumbnail/!300x180r/quality/80',
+  },
+  qiniu: {
+    listCover: 'imageView2/1/w/150/h/150/format/webp',
+    detailCover: 'imageView2/1/w/300/h/180/format/webp'
   }
 }
 
@@ -24,6 +28,10 @@ function safeRequire(module) {
   }
 }
 function getImageCropRule (url) {
+  if (/^qiniu:\/\//.test(url)) {
+    return coverCropRule.qiniu
+  }
+
   if (/^cloud:\/\/env-/.test(url)) {
     return coverCropRule.aliyun
   }
