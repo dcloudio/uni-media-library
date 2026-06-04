@@ -27,7 +27,7 @@ const internalImageLibrary = [
 ]
 
 
-function getProviders () {
+function getProviders() {
   const imageLibraryProviders = []
   const internalLibraryProviders = internalImageLibrary.map(item => item.provider)
   const imageLibraryProvidersConfig = config.imageLibraryProviders || {}
@@ -85,5 +85,38 @@ function getProviders () {
 
 module.exports = {
   ...config,
-  imageLibraryProviders: getProviders()
+  imageLibraryProviders: getProviders(),
+  getExtStorageManager() {
+    if (!this._extStorageManager) {
+      const extConfig = config.extStorage || {}
+
+      if (typeof uniCloud.getExtStorageManager !== 'function') {
+        throw new Error('uni-cloud-ext-storage 扩展库未引入，请在云对象中关联此扩展库')
+      }
+
+      if (extConfig.provider !== 'qiniu') {
+        throw new Error('扩展存储未配置 provider，请在 uni-media-library/config.json 中配置 extStorage.provider，当前仅支持 qiniu')
+
+      }
+      if (!extConfig.domain) {
+        throw new Error('扩展存储未配置 domain，请在 uni-media-library/config.json 中配置 extStorage.domain')
+      }
+
+      this._extStorageManager = uniCloud.getExtStorageManager(extConfig)
+    }
+    return this._extStorageManager
+  },
+  hasExtStorage() {
+    try {
+      this.getExtStorageManager()
+      return {
+        exists: true
+      }
+    } catch (e) {
+      return {
+        exists: false,
+        message: e.message
+      }
+    }
+  }
 }
