@@ -12,7 +12,9 @@ async function report (params) {
     duration,
     uploadUser,
     description,
-    alt
+    alt,
+    storageProvider,
+    tags
   } = params
 
   await db.collection('uni-media-library').add({
@@ -27,6 +29,8 @@ async function report (params) {
     uploadUser,
     description,
     alt,
+    storageProvider: storageProvider || 'internal',
+    tags: tags || [],
     createDate: Date.now()
   })
 
