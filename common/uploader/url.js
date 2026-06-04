@@ -10,6 +10,7 @@ export class FromURLUploader extends Uploader {
     return files.map(file => {
       return new UploaderFile({
         id: file.id,
+        uploadId: file.uploadId,
         name: file.name,
         originUrl: file.url,
         thumbUrl: file.thumbUrl || file.url,

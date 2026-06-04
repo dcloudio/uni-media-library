@@ -5,6 +5,7 @@ class UploaderFile {
     }
 
     this.id = props.id // id
+    this.uploadId = props.uploadId // internal upload id
     this.name = props.name // originalName
     this.size = props.size // fileSize
     this.mediaType = props.mediaType // type

@@ -129,6 +129,7 @@ export class FromFileUploader extends Uploader {
     for (const file of files) {
       const [mediaType = '', fileType] = (file.type || file.fileType)?.split('/') || []
       const fileInfo = {
+        uploadId: file.uploadId,
         name: file.name,
         originUrl: file.path,
         thumbUrl: file.path,

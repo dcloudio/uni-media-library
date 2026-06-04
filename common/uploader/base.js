@@ -13,13 +13,13 @@ class Uploader {
     this.waitUploadFiles = []
 
     this.uploaderInstance.on('progress', (data) => {
-      this.emit('progress', data)
+      return this.emit('progress', data)
     })
     this.uploaderInstance.on('success', (data) => {
-      this.emit('success', data)
+      return this.emit('success', data)
     })
     this.uploaderInstance.on('error', (data) => {
-      this.emit('error', data)
+      return this.emit('error', data)
     })
   }
 
@@ -29,7 +29,7 @@ class Uploader {
 
   emit (event, data) {
     if (this.callbacks[event]) {
-      this.callbacks[event](data)
+      return this.callbacks[event](data)
     }
   }
 
