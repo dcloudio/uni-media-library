@@ -2,20 +2,25 @@
 
 管理上传的云存储图片、视频等媒体资源，支持对资源上传、删除、查看等操作。
 
-![](https://web-ext-storage.dcloud.net.cn/unicloud/docs202411081524747.png)
+![](https://web-ext-storage.dcloud.net.cn/unicloud/20260604164359858.png)
 
-![](https://web-ext-storage.dcloud.net.cn/unicloud/docs202411081524317.png)
+![](https://web-ext-storage.dcloud.net.cn/unicloud/20260604164347258.png)
 
-![](https://web-ext-storage.dcloud.net.cn/unicloud/docs202411081523932.png)
+![](https://web-ext-storage.dcloud.net.cn/unicloud/20260604164301332.png)
 
-![](https://web-ext-storage.dcloud.net.cn/unicloud/docs202411081524265.png)
+![](https://web-ext-storage.dcloud.net.cn/unicloud/20260604164336275.png)
 
-![](https://web-ext-storage.dcloud.net.cn/unicloud/docs202411081526669.png)
+![](https://web-ext-storage.dcloud.net.cn/unicloud/20260604164418151.png)
+
+![](https://web-ext-storage.dcloud.net.cn/unicloud/20260604164409734.png)
 
 **功能点**
 
 - 支持支付宝云、阿里云、腾讯云云存储。
+- 支持扩展存储，目前支持七牛云扩展存储。
 - 对媒体资源管理，支持上传、删除、查看等操作。
+- 支持媒体资源的标签管理，方便对媒体资源进行分类和查询。
+- 支持对媒体库中的图片资源进行裁剪优化。
 - 可作为图片选择器使用，支持插入图片到编辑器中。
 - 集成免费素材库，快速获取图片、gif等素材。
 
@@ -92,21 +97,88 @@ uni-media-library的云端配置文件统一使用[uni-config-center](https://un
 
 ```json
 {
+  // 加载媒体库列表时是否启用缩略图规则
   "cropMediaAssets": false,
-  // 是否对媒体库的图片进行裁剪
+  // 扩展存储配置；不配置时仅使用内置存储
+  "extStorage": {
+    // 扩展存储服务商，目前仅支持 qiniu
+    "provider": "qiniu",
+    // 七牛云绑定的访问域名，如 example.com
+    "domain": "your-cdn-domain.com",
+    // 可选，七牛云存储空间名称；不填时由扩展库从绑定空间中获取
+    "bucketName": "your_bucket_name",
+    // 可选，七牛云存储空间密钥；不填时由扩展库从绑定空间中获取
+    "bucketSecret": "your_bucket_secret"
+  },
+  // 内置图片素材库
   "imageLibraryProviders": {
-    // 图片素材库
-    "unsplash": false,
     // 是否开启unsplash图片库
-    "giphy": false,
+    "unsplash": {
+      "appId": "your_app_id",
+      "accessKey": "your_access_key",
+      "secretKey": "your_secret_key"
+    },
     // 是否开启giphy图片库
-    "pexels": false,
+    "giphy": {
+      "apiKey": "your_api_key"
+    },
     // 是否开启pexels图片库
-    "others": []
+    "pexels": {
+      "apiKey": "your_api_key"
+    },
     // 自定义素材库
+    "others": [
+      {
+        "provider": "custom_provider",
+        "name": "custom_name",
+        "website": "custom_website",
+        "options": {}
+      }
+    ]
   }
 }
 ```
+
+#### 完整配置字段说明
+
+| 字段 | 类型 | 必填 | 说明 |
+|:--:|:--:|:--:|:--|
+| cropMediaAssets | Boolean | 否 | 是否在读取媒体库列表时启用缩略图规则，用于优化图片加载速度和减少原图流量 |
+| extStorage | Object | 否 | 扩展存储配置；不配置时仅使用内置存储 |
+| extStorage.provider | String | 使用扩展存储时必填 | 扩展存储服务商，目前仅支持 `qiniu` |
+| extStorage.domain | String | 使用扩展存储时必填 | 七牛云绑定的访问域名，如 `example.com` |
+| extStorage.bucketName | String | 否 | 七牛云存储空间名称；不填时由扩展库从绑定空间中获取 |
+| extStorage.bucketSecret | String | 否 | 七牛云存储空间密钥；不填时由扩展库从绑定空间中获取 |
+| imageLibraryProviders | Object | 否 | 免费素材库配置 |
+| imageLibraryProviders.unsplash | Object | 否 | Unsplash 素材库配置 |
+| imageLibraryProviders.giphy | Object | 否 | Giphy 素材库配置 |
+| imageLibraryProviders.pexels | Object | 否 | Pexels 素材库配置 |
+| imageLibraryProviders.others | Array | 否 | 自定义素材库配置 |
+
+### 扩展存储配置@ext-storage
+
+媒体库默认使用 uniCloud 内置存储。配置扩展存储后，上传资源时可选择“扩展存储”。
+
+启用步骤：
+
+1. 在 `uni-media-library-co` 云对象中关联 `uni-cloud-ext-storage` 扩展库。
+2. 在 `uni-media-library/config.json` 中配置 `extStorage.provider` 为 `qiniu`。
+3. 配置 `extStorage.domain` 为扩展存储绑定的域名，如 `example.com`。
+4. 如果扩展库无法自动从绑定空间中获取存储空间信息，可继续配置 `bucketName`、`bucketSecret`。
+5. 上传并运行云对象后，媒体库上传页会显示“扩展存储”选项。
+
+配置示例：
+
+```json
+{
+  "extStorage": {
+    "provider": "qiniu",
+    "domain": "your-cdn-domain.com"
+  }
+}
+```
+
+使用扩展存储上传的媒体资源，`storageProvider` 会记录为 `ext-qiniu`。删除媒体资源时，媒体库会根据 `storageProvider` 区分内置存储和扩展存储，并删除对应的源文件及视频封面。
 
 #### 媒体资源上报接口
 
@@ -125,6 +197,8 @@ await uniMediaLibrary.report({
   resolution,
   duration,
   uploadUser,
+  storageProvider,
+  tags
 })
 
 ```
@@ -142,6 +216,8 @@ await uniMediaLibrary.report({
 |  resolution  | Object | 否  | 分辨率；见Resolution说明 |
 |   duration   | String | 否  |        时长         |
 |  uploadUser  | String | 否  |     上传用户的用户id     |
+| storageProvider | String | 否 | 存储服务提供商；`internal`: 内置存储，`ext-qiniu`: 七牛扩展存储，默认 `internal` |
+| tags | Array<string> | 否 | 关联的标签ID列表 |
 
 **Resolution说明**
 
@@ -191,14 +267,29 @@ await uniMediaLibrary.deleteMedia({
 
 主要功能有：
 
-在读取（afterRead）媒体库资源后，根据`uni-media-library`配置文件中的`cropMediaAssets`字段，对图片进行裁剪。
+在读取（afterRead）媒体库资源后，根据`uni-media-library`配置文件中的`cropMediaAssets`字段，为图片和视频封面追加缩略图处理规则。
 
 ## 优化媒体库图片加载速度
 
-默认媒体库加载图片会加载原图展示，同时会造成不必要的CDN流量消耗，可以通过`uni-media-library`云对象的配置文件开启图片裁剪(
-cropMediaAssets)，以优化图片加载速度。
+默认媒体库列表会加载原图展示，图片较大时会影响加载速度，也会造成不必要的 CDN 流量消耗。可以通过 `uni-media-library` 云对象配置文件开启 `cropMediaAssets`，让媒体库在读取数据时为图片和视频封面追加缩略图处理规则。
 
 具体配置参考[uni-media-library-co配置](#co-config)
+
+开启方式：
+
+```json
+{
+  "cropMediaAssets": true
+}
+```
+
+开启后：
+
+- 媒体库列表图会使用约 `150x150` 的缩略图规则。
+- 媒体详情预览会使用约 `300x180` 的缩略图规则。
+- 图片资源使用 `src` 生成缩略图规则；视频资源使用 `cover` 生成缩略图规则。
+- 该配置只在读取媒体库数据时追加展示用的缩略图规则，不会修改数据库中保存的原始 `src`、`cover` 地址，也不会主动生成新的媒体文件。
+- 如果资源来自扩展存储七牛云，会使用七牛的图片处理规则；如果资源来自 uniCloud 内置存储，会根据文件地址匹配阿里云或腾讯云的图片处理规则。
 
 **注意**
 
@@ -206,9 +297,10 @@ cropMediaAssets)，以优化图片加载速度。
 
 - 阿里云图片裁剪目前可免费使用，无需担心费用问题。
 - 腾讯云图片裁剪为付费服务，如使用腾讯云，建议您在使用前先了解腾讯云的计费规则，避免造成不必要的费用。
+- 七牛云扩展存储的图片处理能力和费用以七牛云当前规则为准，建议在正式开启前确认对应空间的图片处理配置和计费方式。
 
-关于云存储数据处理，阿里云请参考[数据处理](https://uniapp.dcloud.net.cn/uniCloud/storage.html#aliyun-data-process)，
-腾讯云请参考[数据万象](https://uniapp.dcloud.net.cn/uniCloud/storage.html#tcb-data-process)。
+关于云存储数据处理，内置存储请参考[数据处理](https://doc.dcloud.net.cn/uniCloud/storage/dev.html#%E6%95%B0%E6%8D%AE%E5%A4%84%E7%90%86)，
+扩展存储请参考[图片处理](https://doc.dcloud.net.cn/uniCloud/ext-storage/dev.html#imageshandle)。
 
 ## 免费素材库@image-library
 
