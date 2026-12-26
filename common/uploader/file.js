@@ -1,4 +1,5 @@
 import Uploader from "./base";
+import {getFileAttributes, resolveFileType} from "../upload-helper";
 import UploaderFile from "./struct/upload-file";
 
 export class FromFileUploader extends Uploader {
@@ -50,6 +51,10 @@ export class FromFileUploader extends Uploader {
     return new Promise((resolve, reject) => {
       uni.chooseFile({
         type: 'all',
+        // #ifdef H5
+        // Web 默认只返回前 100 项，实际并发数由上传队列控制。
+        count: Number.MAX_SAFE_INTEGER,
+        // #endif
         extension: options.extension,
         success: (res) => {
           resolve(res.tempFiles)
@@ -61,19 +66,18 @@ export class FromFileUploader extends Uploader {
     })
   }
 
+  chooseFiles (options) {
+    // H5 的 chooseVideo 只允许单选，统一按扩展名筛选并支持多选。
+    // #ifndef H5
+    if (options.type === 'image') return this.chooseImage(options)
+    if (options.type === 'video') return this.chooseVideo(options)
+    // #endif
+    return this.chooseAll(options)
+  }
+
   async chooseFileAndUpload (options) {
-    const {type, onChooseFile, success, fail} = options
-    let choosePromise
-
-    if (type === 'image') {
-      choosePromise = this.chooseImage(options)
-    } else if (type === 'video') {
-      choosePromise = this.chooseVideo(options)
-    } else {
-      choosePromise = this.chooseAll(options)
-    }
-
-    return choosePromise.then(files => {
+    const {onChooseFile, success, fail} = options
+    return this.chooseFiles(options).then(files => {
       return this.add(files)
     }).then(() => {
       typeof onChooseFile === 'function' && onChooseFile(
@@ -83,73 +87,21 @@ export class FromFileUploader extends Uploader {
     }).then(success).catch(fail)
   }
 
-  getImageInfo(tempFile, fileInfo) {
-    return new Promise(resolve => {
-      uni.getImageInfo({
-        src: fileInfo.originUrl,
-        success: (res) => {
-          fileInfo.attributes.width = res.width
-          fileInfo.attributes.height = res.height
-        },
-        complete: () => {
-          resolve()
-        }
-      })
-    })
-  }
-
-  getVideoInfo(tempFile, fileInfo) {
-    return new Promise(resolve => {
-      // #ifdef H5
-      if (!('duration' in tempFile)) {
-        const video = document.createElement('video')
-        video.src = fileInfo.originUrl
-        // 获取视频的长度/时间
-        video.addEventListener('loadedmetadata', () => {
-          fileInfo.attributes.duration = video.duration
-          fileInfo.attributes.width = video.videoWidth
-          fileInfo.attributes.height = video.videoHeight
-
-          resolve()
-        })
-        return
-      }
-      // #endif
-
-      fileInfo.attributes.duration = tempFile.duration
-      fileInfo.attributes.width = tempFile.width
-      fileInfo.attributes.height = tempFile.height
-
-      resolve()
-    })
-  }
-
   async normalizeFiles (files) {
-    let newFiles = []
+    const newFiles = []
     for (const file of files) {
-      const [mediaType = '', fileType] = (file.type || file.fileType)?.split('/') || []
-      const fileInfo = {
+      const {mediaType, fileType} = resolveFileType(file)
+      newFiles.push(new UploaderFile({
         uploadId: file.uploadId,
         name: file.name,
         originUrl: file.path,
         thumbUrl: file.path,
         size: file.size,
-        mediaType: mediaType,
-        fileType: fileType,
-        attributes: {}
-      }
-
-      if (mediaType === 'image') {
-        await this.getImageInfo(file, fileInfo)
-      } else if (mediaType === 'video') {
-        await this.getVideoInfo(file, fileInfo)
-      }
-
-      newFiles.push(
-        new UploaderFile(fileInfo)
-      )
+        mediaType,
+        fileType,
+        attributes: await getFileAttributes(file, mediaType)
+      }))
     }
-
     return newFiles
   }
 }

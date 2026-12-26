@@ -11,6 +11,8 @@ module.exports = async function () {
 
   return {
     errCode: 0,
+    uploadConcurrency: Number.isSafeInteger(config.uploadConcurrency) && config.uploadConcurrency > 0
+      ? config.uploadConcurrency : 3,
     data: storageOptions
   }
 }

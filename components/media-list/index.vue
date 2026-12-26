@@ -5,6 +5,7 @@
 		@scrolltolower="loadMore"
 	>
 		<unicloud-db
+			:key="loadId"
 			ref="mediaUdb"
 			v-slot:default="{data, loading, error, pagination}"
 			:collection="collection"
@@ -12,6 +13,7 @@
 			loadtime="manual"
 			:page-size="pageSize"
 			@load="onMediaListLoad"
+			@error="onQueryError"
 		>
 			<view v-if="(loading || processing) && pagination.current === 1" class="loading">
 				<uni-icons class="icon" type="spinner-cycle" size="30" color="#000"></uni-icons>
@@ -53,12 +55,13 @@
 							<view class="video-play-icon">
 								<view class="video-play-triangle"></view>
 							</view>
-							<view class="video-duration">{{ formatDuration(mediaItem.duration) }}</view>
+							<view class="video-duration">{{ formatDuration(mediaItem.duration, '视频') }}</view>
 						</view>
 					</view>
+					<audio-cover v-if="mediaItem.type === 'audio'" class="audio-card" :media="mediaItem"></audio-cover>
 				</view>
 			</view>
-			<view class="media-library-isnull" v-else>
+			<view class="media-library-isnull" v-else-if="!loadError">
 				<uni-icons type="images" size="60" color="#ccc"></uni-icons>
 				<view class="text">媒体库资源为空，是否上传资源？</view>
 				<media-button
@@ -68,6 +71,10 @@
 					@click="$emit('onUploadMedia');"
 				>上传媒体资源</media-button>
 			</view>
+			<view v-if="loadError" class="media-library-isnull">
+				<view class="text">{{ loadError }}</view>
+				<media-button type="primary" size="small" @click="loadMediaList(true)">重新加载</media-button>
+			</view>
 		</unicloud-db>
 
 	</scroll-view>
@@ -76,6 +83,8 @@
 <script>
 import {generateCoverURL} from "../../common/crop";
 import {getMediaLibraryCo} from "../../common/cloud-object";
+import AudioCover from "../audio-cover/index.vue";
+import {formatDuration} from "../../common/media";
 import MediaButton from "../media-button/index.vue";
 
 const db = uniCloud.database()
@@ -83,6 +92,7 @@ const db = uniCloud.database()
 export default {
 	name: "media-list",
 	components: {
+		AudioCover,
 		MediaButton
 	},
 	emits: ['onSelect', 'onUploadMedia'],
@@ -103,7 +113,8 @@ export default {
 	},
 	data() {
 		return {
-			lastSelectedIndex: 0,
+			lastSelectedIndex: null,
+			loadError: '',
 			remoteMediaList: [],
 			shiftKey: false,
 			processing: true,
@@ -146,7 +157,8 @@ export default {
 			}
 
 			if (this.keyword) {
-				cond.push(`${new RegExp(this.keyword, 'i')}.test(description)`)
+				const pattern = new RegExp(this.keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+				cond.push(`(${pattern}.test(originalName)||${pattern}.test(description))`)
 			}
 
 			if (this.tagFilter) {
@@ -165,31 +177,23 @@ export default {
 		document.addEventListener('keyup', this.onKeyUp)
 		// #endif
 	},
-	destroyed() {
-		// #ifdef H5
-		document.removeEventListener('keydown', this.onKeyDown)
-		document.removeEventListener('keyup', this.onKeyUp)
-		// #endif
+	beforeDestroy() {
+		this.unbindKeyEvents()
+	},
+	beforeUnmount() {
+		this.unbindKeyEvents()
 	},
 	methods: {
+		unbindKeyEvents() {
+			// #ifdef H5
+			document.removeEventListener('keydown', this.onKeyDown)
+			document.removeEventListener('keyup', this.onKeyUp)
+			// #endif
+		},
 		coverImage(url, rule) {
 			return generateCoverURL(url, rule)
 		},
-		formatDuration(duration) {
-			const totalSeconds = Math.floor(Number(duration) || 0)
-			if (totalSeconds <= 0) return '视频'
-
-			const hours = Math.floor(totalSeconds / 3600)
-			const minutes = Math.floor((totalSeconds % 3600) / 60)
-			const seconds = totalSeconds % 60
-			const pad = value => String(value).padStart(2, '0')
-
-			if (hours > 0) {
-				return `${hours}:${pad(minutes)}:${pad(seconds)}`
-			}
-
-			return `${minutes}:${pad(seconds)}`
-		},
+		formatDuration,
 		onKeyDown(e) {
 			if (e.keyCode === 16) {
 				this.shiftKey = true
@@ -200,131 +204,96 @@ export default {
 				this.shiftKey = false
 			}
 		},
+		onQueryError(error) {
+			this.showLoadError('媒体列表加载失败', error)
+		},
+		showLoadError(message, error) {
+			console.error(message, error)
+			this.processing = false
+			this.loadingMore = false
+			this.loadError = message
+		},
 		async onMediaListLoad(data = []) {
-			const cloudFiles = []
-			const qiniuFiles = []
-
-			// 保存原始图片
-			data.forEach(item => {
-				item._src = item.src
-				item._cover = item.cover
-			})
-
-			for (let i = 0; i < data.length; i++) {
-				const media = data[i]
-				if (media.src?.startsWith('cloud://')) {
-					cloudFiles.push({
-						index: i,
-						type: media.type,
-						src: media.src,
-						cover: media.cover,
-					})
-				} else if (media.src?.startsWith('qiniu://')) {
-					qiniuFiles.push({
-						index: i,
-						type: media.type,
-						src: media.src,
-						cover: media.cover,
-					})
-				}
+			const loadId = this.loadId
+			try {
+				await this.resolveMediaUrls(data)
+			} catch (error) {
+				if (loadId === this.loadId) this.showLoadError('获取媒体访问地址失败', error)
+				return
 			}
-
-			if (cloudFiles.length) {
-				const res = await this.getMediaAssetTempURLs(
-					new Set(
-						[].concat.call([], ...cloudFiles.map(item => [item.src, item.cover])).filter(item => item)
-					)
-				)
-
-				res.fileList.forEach(item => {
-					const srcTempFile = cloudFiles.find(file => file.src === item.fileID)
-					const coverTempFile = cloudFiles.find(file => file.cover === item.fileID)
-
-					if (srcTempFile) {
-						data[srcTempFile.index].src = item.tempFileURL
-					}
-					if (coverTempFile) {
-						data[coverTempFile.index].cover = item.tempFileURL
-					}
-				})
-			}
-
-			if (qiniuFiles.length) {
-				try {
-					const res = await getMediaLibraryCo().getTempFileURL({
-						fileList: [].concat.call([], ...qiniuFiles.map(item => [item.src, item.cover])).filter(Boolean)
-					})
-					if (res.data?.fileList) {
-						res.data.fileList.forEach(item => {
-							const srcFile = qiniuFiles.find(file => file.src === item.fileID)
-							const coverFile = qiniuFiles.find(file => file.cover === item.fileID)
-							if (srcFile) {
-								data[srcFile.index].src = item.tempFileURL
-							}
-							if (coverFile) {
-								data[coverFile.index].cover = item.tempFileURL
-							}
-						})
-					}
-				} catch (e) {
-					console.error('解析扩展存储URL失败', e)
-				}
-			}
-
+			// 解析临时地址期间可能已经切换了筛选条件。
+			if (loadId !== this.loadId) return
 			this.remoteMediaList = this.remoteMediaList.concat(data)
 			this.noMore = data.length < this.pageSize
 			this.loadingMore = false
 			this.processing = false
 			this.$nextTick(() => this.ensureViewportFilled())
 		},
-		async getMediaAssetTempURLs(listSet) {
-			const limit = 30
-
-			const fileList = Array.from(listSet)
-
-			const res = {
-				fileList: []
+		async resolveMediaUrls(data) {
+			const ids = new Set()
+			for (const item of data) {
+				item._src = item.src
+				item._cover = item.cover
+				if (item.src) ids.add(item.src)
+				if (item.cover) ids.add(item.cover)
 			}
 
-			for (let i = 0; i < fileList.length; i += limit) {
-				const resTemp = await uniCloud.getTempFileURL({
-					fileList: fileList.slice(i, i + limit)
-				})
-				res.fileList = res.fileList.concat(resTemp.fileList)
+			const urls = new Map()
+			for (const scheme of ['cloud://', 'qiniu://']) {
+				const files = [...ids].filter(id => id.startsWith(scheme))
+				for (let i = 0; i < files.length; i += 30) {
+					const fileList = files.slice(i, i + 30)
+					const result = scheme === 'cloud://'
+						? await uniCloud.getTempFileURL({ fileList })
+						: (await getMediaLibraryCo().getTempFileURL({ fileList })).data
+					if (!result?.fileList || result.errCode) throw new Error('无法获取临时地址')
+					for (const file of result.fileList) {
+						if (file.tempFileURL) urls.set(file.fileID, file.tempFileURL)
+					}
+				}
 			}
-
-			return res
+			for (const item of data) {
+				item.src = urls.get(item.src) || item.src
+				item.cover = urls.get(item.cover) || item.cover
+			}
 		},
 		loadMediaList(reset = false) {
 			if (reset) {
 				this.remoteMediaList = []
 				this.cancelAllSelected()
+				// unicloud-db 加载中会忽略新请求，重置时用新实例查询。
 				this.loadId++
 			}
 
+			this.loadError = ''
 			this.processing = true
 			this.loadingMore = false
 			this.fillingViewport = false
 			this.noMore = false
-			this.$nextTick(() => this.$refs.mediaUdb.loadData({
-				clear: reset
-			}))
+			const loadId = this.loadId
+			this.$nextTick(() => {
+				if (loadId !== this.loadId) return
+				this.$refs.mediaUdb?.loadData({ clear: reset })
+			})
 		},
 		loadMore() {
-			if (this.noMore || this.loadingMore || this.processing) return
+			if (this.loadError || this.noMore || this.loadingMore || this.processing) return
 
 			this.loadingMore = true
-			this.$refs.mediaUdb.loadMore()
+			this.$refs.mediaUdb?.loadMore()
 		},
 		ensureViewportFilled() {
 			if (this.fillingViewport || this.noMore || this.loadingMore || !this.mediaList.length) return
 
 			this.fillingViewport = true
+			const loadId = this.loadId
 			this.$nextTick(() => {
+				if (loadId !== this.loadId) return
 				const query = uni.createSelectorQuery().in(this)
 				query.select('.media-view').boundingClientRect()
 				query.select('.items').boundingClientRect()
 				query.exec((rects) => {
+					if (loadId !== this.loadId) return
 					this.fillingViewport = false
 					const [viewRect, itemsRect] = rects || []
 
@@ -339,17 +308,20 @@ export default {
 			let minIndex = index
 			let maxIndex = index
 			// shift 多选
-			if (this.shiftKey) {
+			if (this.shiftKey && this.lastSelectedIndex !== null && this.lastSelectedIndex < this.mediaList.length) {
 				minIndex = Math.min(this.lastSelectedIndex, index)
 				maxIndex = Math.max(this.lastSelectedIndex, index)
 			}
 
 			const mediaItem = this.mediaList[index]
+			if (!mediaItem) return
 
 			// 如果设置了最大选择数量，判断是否超过最大数量
 			if (this.selectedCount > 0 && !mediaItem.selected && !mediaItem.active) {
-				const selectedMediaCount = this.mediaList.reduce((count, item) => item.selected || item.active ? count + 1 : count, 0)
-				if (selectedMediaCount + (maxIndex - minIndex + 1) > this.selectedCount) {
+				const total = this.mediaList.filter((item, i) =>
+					item.selected || item.active || (i >= minIndex && i <= maxIndex)
+				).length
+				if (total > this.selectedCount) {
 					uni.showToast({
 						title: `最多只能选择${this.selectedCount}个媒体文件`,
 						icon: 'none'
@@ -361,8 +333,9 @@ export default {
 			// 选择
 			if (!mediaItem.selected) {
 				// 选中当前
+				const active = !mediaItem.active
 				for (let i = minIndex; i <= maxIndex; i++) {
-					this.$set(this.mediaList[i], 'active', !mediaItem.active)
+					this.$set(this.mediaList[i], 'active', active)
 				}
 
 				// 取消其他当前选中并设置为已选择
@@ -384,6 +357,7 @@ export default {
 			})
 		},
 		cancelAllSelected() {
+			this.lastSelectedIndex = null
 			for (const mediaItem of this.mediaList) {
 				if (mediaItem.active || mediaItem.selected) {
 					this.$set(mediaItem, 'active', false)
@@ -394,15 +368,8 @@ export default {
 				this.$emit('onSelect', [])
 			})
 		},
-		deleteSelectedMedia(mediaIds) {
-			for (const id of mediaIds) {
-				const index = this.remoteMediaList.findIndex(item => item._id === id)
-				this.remoteMediaList.splice(index, 1)
-			}
-
-			this.$nextTick(() => {
-				this.$emit('onSelect', [])
-			})
+		deleteSelectedMedia() {
+			this.loadMediaList(true)
 		},
 		async batchSetTags({ mediaIds = [], tagIds = [] }) {
 			if (!mediaIds.length || !tagIds.length) return

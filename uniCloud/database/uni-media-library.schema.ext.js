@@ -57,7 +57,7 @@ function cropImage (result) {
 
       if (item.type === 'video') {
         item.thumbRules = getThumbRules(item.cover)
-      } else {
+      } else if (item.type === 'image') {
         item.thumbRules = getThumbRules(item.src)
       }
     })

@@ -1,6 +1,16 @@
+let pathSequence = 0
+
 class UploadProvider {
   constructor() {
     this.callbacks = {}
+  }
+
+  createCloudPath(ext, prefix = '') {
+    // 同一批次的多个上传器可能在同一毫秒生成文件名。
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${++pathSequence}-${Math.random().toString(36).slice(2)}`
+    return `uni-media-library/${prefix}${id}.${ext}`
   }
 
   on (event, callback) {

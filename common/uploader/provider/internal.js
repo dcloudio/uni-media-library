@@ -15,13 +15,14 @@ class InternalUploadProvider extends BaseProvider {
           filePath: file.originUrl,
           fileType: file.mediaType,
           cloudPathAsRealPath: true,
-          cloudPath: `uni-media-library/${Date.now()}.${ext}`,
+          cloudPath: this.createCloudPath(ext),
           onUploadProgress: (progressEvent) => {
             file.setStatus('uploading')
             file.setPercent(Math.floor((progressEvent.loaded / progressEvent.total) * 100))
             this.emit('progress', file)
           }
         })
+        if (!result.fileID) throw new Error(result.errMsg || '上传失败')
         file.setStatus('uploaded')
         file.setUrl(result.fileID)
         file.setPercent(100)
@@ -54,12 +55,7 @@ class InternalUploadProvider extends BaseProvider {
           provider: imageLibraryProvider
         })
 
-        if (!result.data.fileID) {
-          file.setStatus('failed')
-          file.setError(new Error('上传失败'))
-          this.emit('error', file)
-          return
-        }
+        if (!result.data?.fileID) throw new Error(result.errMsg || '上传失败')
 
         file.setStatus('uploaded')
         file.setUrl(result.data.fileID)
@@ -107,7 +103,7 @@ class InternalUploadProvider extends BaseProvider {
     try {
       const uploadRes = await uniCloud.uploadFile({
         filePath: imageBlobUrl,
-        cloudPath: `uni-media-library/video-cover-${Date.now() + Math.round(Math.random() * 10000)}.jpg`,
+        cloudPath: this.createCloudPath('jpg', 'video-cover-'),
         fileType: 'image'
       })
 

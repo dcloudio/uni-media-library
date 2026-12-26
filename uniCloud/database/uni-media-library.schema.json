@@ -22,7 +22,7 @@
 		"type": {
 			"bsonType": "string",
 			"description": "媒体资源类型",
-			"enum": ["image", "video"]
+			"enum": ["image", "video", "audio"]
 		},
 		"description": {
 			"bsonType": "string",
@@ -50,7 +50,7 @@
 		},
 		"duration": {
 			"bsonType": "number",
-			"description": "媒体资源时长"
+			"description": "音频或视频的时长，单位为秒"
 		},
 		"uploadUser": {
 			"bsonType": "string",

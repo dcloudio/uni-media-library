@@ -5,38 +5,40 @@
 		:class="{ 'is-dragging': dragging }"
 	>
 		<view class="config-section">
-			<view class="config-grid" :class="{ single: !showStorageSelector }">
+			<view class="config-grid">
 				<view class="config-item" v-if="showStorageSelector">
-					<view class="config-label">存储位置</view>
-					<radio-group class="config-options" @change="onStorageChange">
+					<view class="config-label">
+						<text>存储位置</text>
+						<a
+							v-if="extStorageOption && extStorageOption.disabled"
+							class="storage-help-link"
+							href="https://ext.dcloud.net.cn/plugin?id=12694"
+							target="_blank"
+							rel="noopener noreferrer"
+						>如何启用扩展存储？</a>
+					</view>
+					<radio-group class="config-options" aria-label="存储位置" @change="onStorageChange">
 						<label
 							class="radio-item"
-							:class="{ active: currentStorageProvider === opt.value, disabled: opt.disabled }"
+							:class="{ active: currentStorageProvider === opt.value, disabled: uploading || opt.disabled }"
 							v-for="opt in storageOptions"
 							:key="opt.value"
 						>
 							<radio
+								class="option-radio"
 								:value="opt.value"
 								:checked="currentStorageProvider === opt.value"
-								:disabled="opt.disabled"
-								color="#1677ff"
+								:disabled="uploading || opt.disabled"
 							/>
 							<text>{{ opt.label }}</text>
 						</label>
 					</radio-group>
-					<view class="storage-help" v-if="extStorageOption && extStorageOption.disabled">
-						<view class="storage-help-item">
-							<text>扩展存储未在媒体库中启用，如需启用，请参考</text>
-							<a class="storage-help-link" href="https://ext.dcloud.net.cn/plugin?id=12694" target="_blank">文档</a>
-							<text>开启</text>
-						</view>
-					</view>
 				</view>
-				<view class="config-item">
+				<view class="config-item type-config">
 					<view class="config-label">上传类型</view>
-					<radio-group class="config-options" @change="onTypeChange">
+					<radio-group class="config-options" aria-label="上传类型" @change="onTypeChange">
 						<label class="radio-item" :class="{ active: uploadType === opt.value }" v-for="opt in uploadTypeOptions" :key="opt.value">
-							<radio :value="opt.value" :checked="uploadType === opt.value" color="#1677ff" />
+							<radio class="option-radio" :value="opt.value" :checked="uploadType === opt.value" />
 							<text>{{ opt.label }}</text>
 						</label>
 					</radio-group>
@@ -47,12 +49,13 @@
 						<view class="tag-input-wrap">
 							<uni-easyinput
 								v-model="tagSearchKeyword"
+								:disabled="uploading"
 								class="tag-search-input"
 								suffixIcon="search"
 								placeholder="搜索或创建标签..."
 								@confirm="onTagInputConfirm"
 							></uni-easyinput>
-							<scroll-view scroll-y class="tag-dropdown" v-if="tagSearchKeyword && filteredTags.length > 0">
+							<scroll-view scroll-y class="tag-dropdown" v-if="!uploading && tagSearchKeyword && filteredTags.length > 0">
 								<view
 									class="tag-option"
 									v-for="tag in filteredTags"
@@ -62,7 +65,7 @@
 									<text>{{ tag.name }}</text>
 								</view>
 							</scroll-view>
-							<view class="tag-dropdown" v-if="tagSearchKeyword && filteredTags.length === 0 && !isExistingTag">
+							<view class="tag-dropdown" v-if="!uploading && tagSearchKeyword && filteredTags.length === 0 && !isExistingTag">
 								<view class="tag-option create-option" @click="createAndSelectTag">
 									<uni-icons type="plus" size="14" color="#1677ff"></uni-icons>
 									<text>创建标签「{{ tagSearchKeyword }}」</text>
@@ -72,7 +75,7 @@
 						<view class="selected-tags" v-if="selectedTagIds.length > 0">
 							<view class="tag-chip" v-for="tagId in selectedTagIds" :key="tagId">
 								<text>{{ getTagName(tagId) }}</text>
-								<uni-icons type="clear" size="14" color="#1677ff" class="tag-remove" @click="deselectTag(tagId)"></uni-icons>
+								<uni-icons v-if="!uploading" type="clear" size="14" color="#1677ff" class="tag-remove" @click="deselectTag(tagId)"></uni-icons>
 							</view>
 						</view>
 					</view>
@@ -88,6 +91,7 @@
 			<view class="file-item" v-for="(item, index) in fileList" :key="item.uploadId || index">
 				<view class="file-preview">
 					<image v-if="item.type === 'image'" :src="item.thumbUrl" mode="aspectFill" class="file-thumb"></image>
+					<audio-cover v-else-if="item.type === 'audio'" class="file-thumb"></audio-cover>
 					<view v-else class="file-thumb video-thumb">
 						<uni-icons type="videocam" size="24" color="#8c8c8c"></uni-icons>
 					</view>
@@ -143,14 +147,16 @@
 			</view>
 			<view class="upload-tip">选择文件</view>
 			<view class="upload-sub-tip">支持点击、拖拽或粘贴上传</view>
+			<view v-if="uploadType === 'audio'" class="upload-sub-tip">{{ audioFormats }}</view>
 		</view>
 
 		<view class="action-bar" v-if="fileList.length > 0">
 			<view class="action-summary">
-				已选择 {{ fileList.length }} 个文件，支持拖拽或粘贴继续添加
+				<text v-if="uploading">已完成 {{ completedCount }} / {{ fileList.length }}，正在处理 {{ activeCount }} 个文件</text>
+				<text v-else>已选择 {{ fileList.length }} 个文件，支持拖拽或粘贴继续添加</text>
 			</view>
 			<media-button v-if="!uploading && !allDone" type="default" size="small" @click="chooseFiles">继续添加</media-button>
-			<media-button v-if="!uploading && !allDone" type="primary" size="small" @click="startUpload">开始上传</media-button>
+			<media-button v-if="!uploading && !allDone" type="primary" size="small" :disabled="creatingTag" @click="startUpload">开始上传</media-button>
 			<media-button v-if="!uploading && allDone" type="primary" size="small" @click="finish">完成</media-button>
 		</view>
 	</view>
@@ -158,7 +164,9 @@
 
 <script>
 import {FromFileUploader, FromURLUploader} from '../../common/uploader'
-import {extnameMap} from '../../common/upload-helper'
+import {extnameMap, resolveFileType} from '../../common/upload-helper'
+import {mediaTypes, allowedMediaTypes} from '../../common/media'
+import AudioCover from '../audio-cover/index.vue'
 import {getMediaLibraryCo} from '../../common/cloud-object'
 import MediaButton from '../media-button/index.vue'
 
@@ -167,11 +175,13 @@ const db = uniCloud.database()
 export default {
 	name: "media-upload",
 	components: {
+		AudioCover,
 		MediaButton
 	},
-	emits: ['onUploadSuccess', 'onStorageChange', 'tagsChanged'],
+	emits: ['onUploadSuccess', 'onStorageChange', 'tagsChanged', 'uploadStateChange'],
 	expose: ['addUrlFiles'],
 	props: {
+		visible: { type: Boolean, default: true },
 		showStorageSelector: {
 			type: Boolean,
 			default: false
@@ -194,6 +204,8 @@ export default {
 			uploadType: 'all',
 			fileList: [],
 			uploading: false,
+			uploadConcurrency: 3,
+			disposed: false,
 			choosingFiles: false,
 			allDone: false,
 			selectedTagIds: [],
@@ -208,14 +220,16 @@ export default {
 				{ label: '扩展存储', value: 'ext-qiniu', disabled: true },
 				{ label: '内置存储', value: 'internal' }
 			],
-			typeOptions: [
-				{ label: '全部', value: 'all' },
-				{ label: '图片', value: 'image' },
-				{ label: '视频', value: 'video' }
-			]
+			audioFormats: extnameMap.audio.map(ext => ext.slice(1).toUpperCase()).join('、')
 		}
 	},
 	computed: {
+		completedCount() {
+			return this.fileList.filter(item => item.status === 'uploaded').length
+		},
+		activeCount() {
+			return this.fileList.filter(item => item.status === 'uploading').length
+		},
 		filteredTags() {
 			const selected = this.selectedTagIds
 			const keyword = this.normalizeTagName(this.tagSearchKeyword)
@@ -236,19 +250,12 @@ export default {
 			return this.storageOptions.find(item => item.value === 'ext-qiniu')
 		},
 		uploadTypeOptions() {
-			if (this.allowedUploadMediaTypes.length > 1) {
-				return this.typeOptions
-			}
-
-			return this.typeOptions.filter(item => this.allowedUploadMediaTypes.includes(item.value))
+			const options = mediaTypes.filter(item => this.allowedUploadMediaTypes.includes(item.value))
+			if (options.length > 1) options.unshift({ label: '全部', value: 'all' })
+			return options
 		},
 		allowedUploadMediaTypes() {
-			const mediaTypes = ['image', 'video']
-			if (!this.mediaTabs.length || this.mediaTabs.includes('all')) {
-				return mediaTypes
-			}
-
-			return mediaTypes.filter(type => this.mediaTabs.includes(type))
+			return allowedMediaTypes(this.mediaTabs)
 		}
 	},
 	watch: {
@@ -258,27 +265,28 @@ export default {
 	},
 	mounted() {
 		this.ensureAllowedUploadType()
-		this.loadStorageOptions()
+		this.storageConfigReady = this.loadStorageOptions()
 		// #ifdef H5
 		document.addEventListener('paste', this.onPaste)
 		this.bindDragEvents()
 		// #endif
 	},
-	destroyed() {
-		// #ifdef H5
-		document.removeEventListener('paste', this.onPaste)
-		this.unbindDragEvents()
-		this.revokeObjectUrls()
-		// #endif
+	beforeUnmount() {
+		this.cleanup()
 	},
 	beforeDestroy() {
-		// #ifdef H5
-		document.removeEventListener('paste', this.onPaste)
-		this.unbindDragEvents()
-		this.revokeObjectUrls()
-		// #endif
+		this.cleanup()
 	},
 	methods: {
+		cleanup() {
+			this.disposed = true
+			// #ifdef H5
+			document.removeEventListener('paste', this.onPaste)
+			this.unbindDragEvents()
+			// 队列中可能还有待读取的文件，等所有任务结束后再释放临时地址。
+			if (!this.uploading) this.revokeObjectUrls()
+			// #endif
+		},
 		normalizeTagName(name = '') {
 			return String(name).trim().toLowerCase()
 		},
@@ -287,18 +295,21 @@ export default {
 			return tag ? tag.name : tagId
 		},
 		selectTag(tagId) {
+			if (this.uploading) return
 			if (!this.selectedTagIds.includes(tagId)) {
 				this.selectedTagIds.push(tagId)
 			}
 			this.tagSearchKeyword = ''
 		},
 		deselectTag(tagId) {
+			if (this.uploading) return
 			const index = this.selectedTagIds.indexOf(tagId)
 			if (index > -1) {
 				this.selectedTagIds.splice(index, 1)
 			}
 		},
 		onTagInputConfirm() {
+			if (this.uploading) return
 			if (this.filteredTags.length === 1) {
 				this.selectTag(this.filteredTags[0]._id)
 			} else if (this.filteredTags.length === 0 && this.tagSearchKeyword && !this.isExistingTag) {
@@ -306,7 +317,7 @@ export default {
 			}
 		},
 		async createAndSelectTag() {
-			if (this.creatingTag) return
+			if (this.creatingTag || this.uploading) return
 			const name = this.tagSearchKeyword.trim()
 			if (!name) return
 
@@ -339,6 +350,7 @@ export default {
 			}
 		},
 		onStorageChange(e) {
+			if (this.uploading) return
 			const value = e.detail.value
 			const option = this.storageOptions.find(item => item.value === value)
 			if (option?.disabled) {
@@ -349,16 +361,19 @@ export default {
 			this.$emit('onStorageChange', value)
 		},
 		selectDefaultStorageProvider() {
+			if (this.uploading || this.disposed) return
 			const option = this.storageOptions.find(item => !item.disabled)
 			if (option && option.value !== this.currentStorageProvider) {
 				this.$emit('onStorageChange', option.value)
 			}
 		},
 		async loadStorageOptions() {
-			if (!this.showStorageSelector) return
-
 			try {
 				const res = await getMediaLibraryCo().getStorageConfig()
+				if (Number.isSafeInteger(res.uploadConcurrency) && res.uploadConcurrency > 0) {
+					this.uploadConcurrency = res.uploadConcurrency
+				}
+				if (!this.showStorageSelector) return
 				const options = (res.data || []).map(item => ({
 					label: item.name,
 					value: item.provider,
@@ -375,10 +390,11 @@ export default {
 				this.selectDefaultStorageProvider()
 			} catch (e) {
 				console.error('Failed to load storage options', e)
+				if (!this.showStorageSelector) return
 				this.storageOptions = [
 					{ label: '内置存储', value: 'internal' }
 				]
-				this.$emit('onStorageChange', 'internal')
+				this.selectDefaultStorageProvider()
 			}
 		},
 		onTypeChange(e) {
@@ -402,16 +418,12 @@ export default {
 
 				const options = {
 					type: this.uploadType,
-					extension: extnameMap[this.uploadType]
+					extension: this.uploadType === 'all'
+						? this.allowedUploadMediaTypes.flatMap(type => extnameMap[type])
+						: extnameMap[this.uploadType]
 				}
 
-				const choosePromise = this.uploadType === 'image'
-					? uploader.chooseImage(options)
-					: this.uploadType === 'video'
-						? uploader.chooseVideo(options)
-						: uploader.chooseAll(options)
-
-				choosePromise.then(files => {
+				uploader.chooseFiles(options).then(files => {
 					this.addFiles(files)
 				}).catch(e => {
 					console.error('Choose file failed', e)
@@ -424,26 +436,29 @@ export default {
 			}
 		},
 		removeFile(index) {
+			if (this.uploading) return
 			const item = this.fileList[index]
 			if (item?.objectUrl) {
 				this.revokeObjectUrl(item.objectUrl)
 			}
 			this.fileList.splice(index, 1)
 			this.syncUploadDoneState()
+			if (!this.fileList.some(file => file.status === 'failed')) {
+				this.$emit('uploadStateChange', { state: 'idle' })
+			}
 		},
 		async retryFile(index) {
-			if (this.uploading) return
+			if (this.uploading || this.creatingTag) return
 			const item = this.fileList[index]
 			if (!item || item.status !== 'failed') return
 			item.status = 'waiting'
 			item.percent = 0
 			item.tip = '等待上传'
-			item.uploadFinished = false
 			this.syncUploadDoneState()
 			await this.uploadItems([item])
 		},
 		addFiles(files = []) {
-			if (this.uploading) return
+			if (this.uploading || this.disposed) return
 
 			const normalizedFiles = Array.from(files).map(file => this.normalizeInputFile(file)).filter(Boolean)
 			const allowFiles = normalizedFiles.filter(file => this.isAllowedFile(file))
@@ -453,13 +468,14 @@ export default {
 
 			if (!allowFiles.length) {
 				if (normalizedFiles.length) {
-					uni.showToast({ title: '未找到符合当前类型的文件', icon: 'none' })
+					const title = this.uploadType === 'audio' ? '请选择支持的音频格式' : '未找到符合当前类型的文件'
+					uni.showToast({ title, icon: 'none' })
 				}
 				return
 			}
 
 			const newItems = allowFiles.map(file => {
-				const mediaType = this.getFileMediaType(file)
+				const {mediaType} = resolveFileType(file)
 				const uploadId = this.createUploadId()
 				file.uploadId = uploadId
 				return {
@@ -473,7 +489,7 @@ export default {
 					status: 'waiting',
 					percent: 0,
 					tip: '等待上传',
-					uploadFinished: false
+					pendingReport: null
 				}
 			})
 
@@ -483,7 +499,7 @@ export default {
 		addUrlFiles(images = [], provider = '') {
 			if (this.uploading || !images.length) return
 			if (!this.allowedUploadMediaTypes.includes('image')) {
-				uni.showToast({ title: '当前仅支持上传视频资源', icon: 'none' })
+				uni.showToast({ title: '当前不支持上传图片资源', icon: 'none' })
 				return
 			}
 
@@ -509,7 +525,7 @@ export default {
 					status: 'waiting',
 					percent: 0,
 					tip: '等待上传',
-					uploadFinished: false,
+					pendingReport: null,
 					isUrlFile: true
 				}
 			})
@@ -544,51 +560,13 @@ export default {
 			return file
 		},
 		isAllowedFile(file) {
-			const mediaType = this.getFileMediaType(file)
-			const fileName = file.name || file.path || ''
-			const ext = fileName.includes('.') ? `.${fileName.split('.').pop().toLowerCase()}` : ''
-
-			if (mediaType && !this.allowedUploadMediaTypes.includes(mediaType)) {
-				return false
-			}
-
-			if (this.uploadType !== 'all' && mediaType && mediaType !== this.uploadType) {
-				return false
-			}
-
-			if (this.uploadType !== 'all' && !mediaType && ext) {
-				return this.allowedUploadMediaTypes.includes(this.uploadType) && extnameMap[this.uploadType].includes(ext)
-			}
-
-			if (mediaType) {
-				return ['image', 'video'].includes(mediaType)
-			}
-
-			return this.allowedUploadMediaTypes.some(type => extnameMap[type].includes(ext))
-		},
-		getFileMediaType(file) {
-			const [mediaType = ''] = (file.type || file.fileType || file.mediaType || '').split('/')
-			if (['image', 'video'].includes(mediaType)) return mediaType
-
-			const fileName = file.name || file.path || ''
-			const ext = fileName.includes('.') ? `.${fileName.split('.').pop().toLowerCase()}` : ''
-			if (extnameMap.image.includes(ext)) return 'image'
-			if (extnameMap.video.includes(ext)) return 'video'
-
-			if (file.duration) return 'video'
-			return ''
+			const {mediaType} = resolveFileType(file)
+			return this.allowedUploadMediaTypes.includes(mediaType) &&
+				(this.uploadType === 'all' || this.uploadType === mediaType)
 		},
 		createClipboardFileName(type = '') {
-			const extMap = {
-				'image/jpeg': 'jpg',
-				'image/png': 'png',
-				'image/gif': 'gif',
-				'image/webp': 'webp',
-				'video/mp4': 'mp4',
-				'video/quicktime': 'mov'
-			}
-			const ext = extMap[type] || (type.split('/')[1] || 'file')
-			return `clipboard-${Date.now()}.${ext}`
+			const {fileType} = resolveFileType({ type })
+			return `clipboard-${Date.now()}.${fileType || 'file'}`
 		},
 		bindDragEvents() {
 			// #ifdef H5
@@ -626,11 +604,13 @@ export default {
 			// #endif
 		},
 		preventDocumentDrop(e) {
+			if (!this.visible) return
 			const types = Array.from(e.dataTransfer?.types || [])
 			if (!types.includes('Files')) return
 			e.preventDefault()
 		},
 		onDocumentDrop(e) {
+			if (!this.visible) return
 			const types = Array.from(e.dataTransfer?.types || [])
 			if (!types.includes('Files')) return
 			e.preventDefault()
@@ -676,7 +656,7 @@ export default {
 			this.addFiles(files)
 		},
 		onPaste(e) {
-			if (this.uploading) return
+			if (this.uploading || !this.visible) return
 
 			const files = []
 			const items = e.clipboardData?.items || []
@@ -728,174 +708,113 @@ export default {
 			await this.uploadItems(uploadItems)
 		},
 		async uploadItems(uploadItems) {
-			if (this.uploading || !uploadItems.length) return
+			if (this.uploading || !uploadItems.length || this.creatingTag) return
 
 			this.uploading = true
 			this.allDone = false
-			const localItems = uploadItems.filter(item => !item.isUrlFile)
-			const urlItems = uploadItems.filter(item => item.isUrlFile)
+			this.$emit('uploadStateChange', { state: 'uploading' })
+			const batch = {
+				storageProvider: this.currentStorageProvider,
+				tags: [...this.selectedTagIds],
+				addedTagCounts: {},
+				saved: 0
+			}
 
 			try {
-				if (localItems.length > 0) {
-					await this.uploadLocalFiles(localItems)
+				// 用户可能在云端配置返回前点击上传，首批也必须遵守配置的并发数。
+				await this.storageConfigReady
+				const count = Math.min(this.uploadConcurrency, uploadItems.length)
+				let next = 0
+				const worker = async () => {
+					while (next < uploadItems.length) {
+						const item = uploadItems[next++]
+						await this.uploadItem(item, batch)
+					}
 				}
-				if (urlItems.length > 0) {
-					await this.uploadUrlFiles(urlItems)
-				}
-			} catch (e) {
-				console.error('Upload failed', e)
+				await Promise.all(Array.from({ length: count }, worker))
 			} finally {
 				this.uploading = false
+				if (this.disposed) this.revokeObjectUrls()
 				this.syncUploadDoneState()
+				if (batch.saved) {
+					this.$emit('tagsChanged', { type: 'batch-count', addedTagCounts: batch.addedTagCounts })
+				}
+				const failed = this.fileList.some(item => item.status === 'failed')
+				this.$emit('uploadStateChange', { state: failed ? 'failed' : 'idle', saved: batch.saved })
 			}
 		},
 		syncUploadDoneState() {
 			this.allDone = this.fileList.length > 0 && this.fileList.every(item => item.status === 'uploaded')
 		},
-		async uploadLocalFiles(items) {
-			const provider = this.currentStorageProvider === 'ext-qiniu' ? 'qiniu' : 'internal'
-			const uploader = new FromFileUploader({ provider })
-
-			uploader.on('progress', (file) => {
-				const item = this.findUploadItem(items, file)
-				if (item) {
-					this.applyUploadProgress(item, file, {
-						uploading: '正在上传',
-						uploaded: '正在保存到媒体库'
-					})
+		async uploadItem(item, batch) {
+			item.status = 'uploading'
+			try {
+				// 已上传的文件仅重试入库，保留首次上传时的地址、存储位置和标签。
+				if (!item.pendingReport) {
+					item.percent = 0
+					item.tip = item.isUrlFile ? '正在下载' : '正在读取文件'
+					item.pendingReport = await this.transferFile(item, batch)
 				}
-			})
-
-			uploader.on('success', async (files) => {
-				await this.reportUploadedFiles(files, items)
-			})
-
-			uploader.on('error', (file) => {
-				const item = this.findUploadItem(items, file)
-				if (item) {
-					item.status = 'failed'
-					item.tip = '上传失败'
+				item.tip = '正在保存到媒体库'
+				const result = await getMediaLibraryCo().report(item.pendingReport)
+				if (result.errCode) throw result
+				for (const id of item.pendingReport.tags) {
+					batch.addedTagCounts[id] = (batch.addedTagCounts[id] || 0) + 1
 				}
-			})
-
-			const rawFiles = items.map(f => f.file)
-			await uploader.add(rawFiles)
-			await uploader.upload()
-		},
-		async uploadUrlFiles(items) {
-			const provider = this.currentStorageProvider === 'ext-qiniu' ? 'qiniu' : 'internal'
-			const uploader = new FromURLUploader({
-				provider,
-				imageLibraryProvider: this.imageLibraryProvider
-			})
-
-			uploader.on('progress', (file) => {
-				const item = this.findUploadItem(items, file)
-				if (item) {
-					this.applyUploadProgress(item, file, {
-						uploading: '正在下载',
-						uploaded: '下载完成，等待上传'
-					})
-				}
-			})
-
-			uploader.on('success', async (files) => {
-				await this.reportUploadedFiles(files, items)
-			})
-
-			uploader.on('error', (file) => {
-				const item = this.findUploadItem(items, file)
-				if (item) {
-					item.status = 'failed'
-					item.tip = '上传失败'
-				}
-			})
-
-			const rawFiles = items.map(f => f.file)
-			await uploader.add(rawFiles)
-			await uploader.cloudUpload()
-		},
-		async reportUploadedFiles(files, items) {
-			const uniMediaLibraryCo = getMediaLibraryCo()
-			let uploadedCount = 0
-			for (const file of files) {
-				const item = this.findUploadItem(items, file)
-				if (!item) continue
-
-				if (file.status === 'uploaded') {
-					item.tip = '正在保存到媒体库'
-					const attrs = {
-						...(file.attributes || {})
-					}
-					if (!attrs.cover && item.type === 'image') {
-						attrs.cover = file.url
-					}
-
-					try {
-						await uniMediaLibraryCo.report({
-							storageProvider: this.currentStorageProvider,
-							src: file.url,
-							type: item.type,
-							originalName: item.name,
-							fileType: this.getFileType(item),
-							size: item.size,
-							resolution: {
-								width: attrs.width || 0,
-								height: attrs.height || 0
-							},
-							duration: attrs.duration || 0,
-							uploadUser: uniCloud.getCurrentUserInfo().uid,
-							tags: this.selectedTagIds,
-							...attrs
-						})
-						item.status = 'uploaded'
-						item.percent = 100
-						item.tip = '上传成功'
-						item.uploadFinished = true
-						uploadedCount++
-					} catch (e) {
-						console.error('Report failed', e)
-						item.status = 'failed'
-						item.tip = '保存到媒体库失败'
-					}
-				} else {
-					item.status = 'failed'
-					item.tip = '上传失败'
-				}
-			}
-			if (uploadedCount > 0 && this.selectedTagIds.length) {
-				this.$emit('tagsChanged', { type: 'count', tagIds: this.selectedTagIds, delta: uploadedCount })
+				batch.saved++
+				item.pendingReport = null
+				item.status = 'uploaded'
+				item.percent = 100
+				item.tip = '上传成功'
+			} catch (error) {
+				item.status = 'failed'
+				item.tip = item.pendingReport ? '保存到媒体库失败' : '上传失败'
+				console.error(item.tip, error)
 			}
 		},
-		findUploadItem(items, file) {
-			if (file.uploadId) {
-				const item = items.find(f => f.uploadId === file.uploadId || f.file.uploadId === file.uploadId)
-				if (item) return item
+		async transferFile(item, batch) {
+			// 每个任务拥有独立的上传器和进度回调，按完成顺序入库。
+			const provider = batch.storageProvider === 'ext-qiniu' ? 'qiniu' : 'internal'
+			const uploader = item.isUrlFile
+				? new FromURLUploader({ provider, imageLibraryProvider: this.imageLibraryProvider })
+				: new FromFileUploader({ provider })
+
+			let file
+			uploader.on('progress', progress => {
+				if (item.status !== 'uploading' || item.pendingReport) return
+				item.percent = progress.percent
+				item.tip = item.isUrlFile ? '正在下载' : '正在上传'
+			})
+			uploader.on('success', files => { file = files[0] })
+
+			await uploader.add([item.file])
+			if (item.isUrlFile) await uploader.cloudUpload()
+			else await uploader.upload()
+			if (file?.status !== 'uploaded' || !file.url) {
+				throw file?.error || new Error('上传失败')
 			}
 
-			return items.find(f =>
-				f.file.originUrl === file.originUrl ||
-				f.file.path === file.originUrl ||
-				f.file.id === file.id ||
-				f.file.url === file.originUrl
-			)
-		},
-		applyUploadProgress(item, file, tips = {}) {
-			if (item.uploadFinished) return
-
-			item.status = file.status
-			item.percent = file.percent
-			item.tip = tips[file.status] || item.tip
+			const attrs = { ...file.attributes }
+			if (!attrs.cover && item.type === 'image') attrs.cover = file.url
+			return {
+				...attrs,
+				uploadId: item.uploadId,
+				src: file.url,
+				type: item.type,
+				originalName: item.name,
+				fileType: file.fileType || item.name.split('.').pop(),
+				size: file.size || item.size,
+				...(item.type === 'audio' ? {} : {
+					resolution: { width: attrs.width || 0, height: attrs.height || 0 }
+				}),
+				duration: attrs.duration || 0,
+				uploadUser: uniCloud.getCurrentUserInfo().uid,
+				tags: batch.tags,
+				storageProvider: batch.storageProvider
+			}
 		},
 		finish() {
 			this.$emit('onUploadSuccess')
-		},
-		getFileType(item) {
-			const fileType = item.file.fileType || item.file.type || ''
-			if (fileType.includes('/')) {
-				return fileType.split('/').pop()
-			}
-			return fileType || item.name.split('.').pop()
 		}
 	}
 }
@@ -930,99 +849,94 @@ export default {
 }
 
 .config-grid {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 16px 20px;
-
-	&.single {
-		grid-template-columns: 1fr;
-	}
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px 24px;
 }
 
 .config-item {
+	flex: 2 1 208px;
+	min-width: 0;
+
 	.config-label {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 4px 8px;
 		font-size: 13px;
 		font-weight: 600;
+		line-height: 20px;
 		color: #595959;
-		margin-bottom: 10px;
+		margin-bottom: 8px;
+	}
+
+	&.type-config {
+		flex: 3 1 288px;
 	}
 
 	&.tags-config {
-		grid-column: 1 / -1;
+		flex-basis: 100%;
 	}
 }
 
-.config-options {
-	display: flex;
-	gap: 8px;
-	flex-wrap: wrap;
+.upload-page .config-options {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: 3px;
+	padding: 3px;
+	background: #eef0f3;
+	border-radius: 8px;
 
 	.radio-item {
+		position: relative;
 		display: flex;
 		align-items: center;
-		gap: 4px;
-		min-height: 34px;
-		padding: 0 10px 0 6px;
-		box-sizing: border-box;
-		border: 1px solid #d9d9d9;
+		justify-content: center;
+		min-height: 30px;
 		border-radius: 6px;
-		background: #fff;
 		font-size: 13px;
-		color: #595959;
+		color: #525b68;
+		white-space: nowrap;
+		user-select: none;
 		cursor: pointer;
-		transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+		transition: background-color .15s, color .15s, box-shadow .15s;
 
-		&:hover {
-			border-color: #1677ff;
-			color: #1677ff;
+		&:hover:not(.disabled):not(.active) {
+			background: rgba(255, 255, 255, .6);
+			color: #262626;
 		}
 
 		&.active {
-			border-color: #1677ff;
-			background: #f0f5ff;
-			color: #1677ff;
+			background: #fff;
+			color: #1264dc;
+			font-weight: 600;
+			box-shadow: 0 1px 3px rgba(27, 44, 71, .12);
 		}
 
 		&.disabled {
 			cursor: not-allowed;
-			color: #bfbfbf;
-			background: #f5f5f5;
-			border-color: #e8e8e8;
+			color: #969da8;
 		}
 
-		radio {
-			transform: scale(0.82);
+		.option-radio {
+			position: absolute;
+			opacity: 0;
+			pointer-events: none;
 		}
 	}
 }
 
-.storage-help {
-	margin-top: 10px;
-	padding-left: 2px;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	font-size: 12px;
-	line-height: 1.5;
-	color: #8c8c8c;
-}
-
-.storage-help-item {
-	display: flex;
-	align-items: flex-start;
-	gap: 6px;
-}
-
-.storage-help-name {
-	flex: 0 0 auto;
-	color: #595959;
-	font-weight: 500;
-}
-
 .storage-help-link {
+	font-size: 12px;
+	font-weight: 400;
 	color: #1677ff;
-	cursor: pointer;
 	text-decoration: none;
+
+	&:hover {
+		text-decoration: underline;
+	}
 }
 
 .tag-section {
@@ -1036,6 +950,9 @@ export default {
 
 	.tag-search-input {
 		width: 100%;
+		.is-input-border {
+			overflow: hidden;
+		}
 	}
 }
 
@@ -1362,10 +1279,6 @@ export default {
 @media screen and (max-width: 760px) {
 	.upload-page {
 		padding: 16px;
-	}
-
-	.config-grid {
-		grid-template-columns: 1fr;
 	}
 
 	.file-list-header {

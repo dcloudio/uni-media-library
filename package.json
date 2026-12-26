@@ -1,14 +1,15 @@
 {
   "id": "uni-media-library",
   "displayName": "uni-media-library",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "uni-media-library",
   "keywords": [
     "媒体库",
     "资源库",
     "图片浏览",
     "图片",
-    "视频"
+    "视频",
+    "音频"
 ],
   "repository": "",
   "engines": {

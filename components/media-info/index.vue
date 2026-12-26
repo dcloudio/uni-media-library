@@ -17,6 +17,11 @@
 							:poster="coverImage"
 						></video>
 					</view>
+					<audio-preview
+						v-else-if="currentMedia.type === 'audio'"
+						:key="currentMedia._id"
+						:media="currentMedia"
+					></audio-preview>
 					<view class="ops" v-if="currentMedia.type === 'image'">
 						<!-- #ifdef H5 -->
 						<view class="op" @click="openCropper" title="裁剪">
@@ -93,7 +98,7 @@
 							<view class="label">文件类型</view>
 							<view class="content">{{ fileType }}</view>
 						</view>
-						<view class="info-item">
+						<view class="info-item" v-if="currentMedia.type !== 'audio'">
 							<view class="label">分辨率</view>
 							<view class="content">{{ resolution.width }}*{{ resolution.height }}</view>
 						</view>
@@ -101,7 +106,7 @@
 							<view class="label">文件大小</view>
 							<view class="content">{{ fileSize || '-' }}</view>
 						</view>
-						<view class="info-item" v-if="currentMedia.type === 'video'">
+						<view class="info-item" v-if="currentMedia.type === 'video' || currentMedia.type === 'audio'">
 							<view class="label">时长</view>
 							<view class="content">{{ mediaDuration }}</view>
 						</view>
@@ -156,6 +161,8 @@ import {getMediaLibraryCo} from "../../common/cloud-object";
 import {FromFileUploader} from "../../common/uploader";
 import MediaInput from "../media-input/index.vue";
 import MediaCropper from "../media-cropper/index.vue";
+import AudioPreview from "../audio-preview/index.vue";
+import {formatDuration} from "../../common/media";
 
 const db = uniCloud.database()
 const CROP_UPLOAD_TAG_NAME = '裁剪上传'
@@ -163,6 +170,7 @@ const CROP_UPLOAD_TAG_NAME = '裁剪上传'
 export default {
 	name: "media-info",
 	components: {
+		AudioPreview,
 		MediaInput,
 		MediaCropper
 	},
@@ -226,16 +234,7 @@ export default {
 			return res
 		},
 		mediaDuration() {
-			if (this.currentMedia.duration) {
-				const duration = this.currentMedia.duration
-				const hours = Math.floor(duration / 3600)
-				const minutes = Math.floor((duration - hours * 3600) / 60)
-				const seconds = Math.floor(duration - hours * 3600 - minutes * 60)
-
-				return `${hours}:${minutes}:${seconds}`
-			} else {
-				return '-'
-			}
+			return formatDuration(this.currentMedia.duration)
 		},
 		createDate() {
 			if (!this.currentMedia.createDate) return '-'
@@ -441,7 +440,8 @@ export default {
 			})
 		},
 		async createAndAddTag() {
-			if (this.creatingTag) return
+			const media = this.currentMedia
+			if (this.creatingTag || !media?._id) return
 			const name = this.tagSearchKeyword.trim()
 			if (!name) return
 
@@ -468,7 +468,7 @@ export default {
 
 				this.$emit('tagsChanged', { type: 'create', tag: { ...tag, count: 0 } })
 				uni.hideLoading()
-				await this.addTag(tag._id)
+				await this.addTag(tag._id, media)
 			} catch (e) {
 				console.error('Failed to create tag', e)
 				uni.showToast({ title: '创建标签失败', icon: 'none' })
@@ -484,22 +484,19 @@ export default {
 				this.createAndAddTag()
 			}
 		},
-		async addTag(tagId) {
-			if (!this.currentMedia._id || !tagId) return
+		async addTag(tagId, media = this.currentMedia) {
+			if (!media?._id || !tagId || media.tags?.includes(tagId)) return
 
 			uni.showLoading({ title: '添加中...' })
 			try {
 				const uniMediaLibraryCo = getMediaLibraryCo()
-				await uniMediaLibraryCo.addTagToMedia({
-					mediaId: this.currentMedia._id,
+				const res = await uniMediaLibraryCo.addTagToMedia({
+					mediaId: media._id,
 					tagId
 				})
-
-				if (!this.currentMedia.tags) {
-					this.$set(this.currentMedia, 'tags', [])
-				}
-				this.currentMedia.tags.push(tagId)
-				this.tagSearchKeyword = ''
+				if (res.errCode) throw res
+				this.$set(media, 'tags', [...(media.tags || []), tagId])
+				if (this.currentMedia?._id === media._id) this.tagSearchKeyword = ''
 				this.$emit('tagsChanged', { type: 'count', tagId, delta: 1 })
 			} catch (e) {
 				console.error('Failed to add tag', e)
@@ -509,22 +506,18 @@ export default {
 			}
 		},
 		async removeTag(tagId) {
-			if (!this.currentMedia._id || !tagId) return
+			const media = this.currentMedia
+			if (!media?._id || !media.tags?.includes(tagId)) return
 
 			uni.showLoading({ title: '移除中...' })
 			try {
 				const uniMediaLibraryCo = getMediaLibraryCo()
-				await uniMediaLibraryCo.removeTagFromMedia({
-					mediaId: this.currentMedia._id,
+				const res = await uniMediaLibraryCo.removeTagFromMedia({
+					mediaId: media._id,
 					tagId
 				})
-
-				const tags = [...(this.currentMedia.tags || [])]
-				const index = tags.indexOf(tagId)
-				if (index > -1) {
-					tags.splice(index, 1)
-				}
-				this.$set(this.currentMedia, 'tags', tags)
+				if (res.errCode) throw res
+				this.$set(media, 'tags', media.tags.filter(id => id !== tagId))
 				this.$emit('tagsChanged', { type: 'count', tagId, delta: -1 })
 			} catch (e) {
 				console.error('Failed to remove tag', e)

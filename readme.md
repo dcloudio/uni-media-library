@@ -1,6 +1,6 @@
 # 媒体库
 
-管理上传的云存储图片、视频等媒体资源，支持对资源上传、删除、查看等操作。
+管理云存储中的图片、视频和音频，支持上传、预览、选择和删除。
 
 ![](https://web-ext-storage.dcloud.net.cn/unicloud/20260604164359858.png)
 
@@ -21,7 +21,8 @@
 - 对媒体资源管理，支持上传、删除、查看等操作。
 - 支持媒体资源的标签管理，方便对媒体资源进行分类和查询。
 - 支持对媒体库中的图片资源进行裁剪优化。
-- 可作为图片选择器使用，支持插入图片到编辑器中。
+- 可作为图片、视频或音频选择器使用。
+- 支持批量上传音频，按文件名或描述搜索，在详情中试听和调整播放进度。
 - 集成免费素材库，快速获取图片、gif等素材。
 
 ## 如何使用
@@ -40,6 +41,10 @@
 
 导入后刷新页面，在uni-admin左侧菜单，可看到媒体库的菜单项，点击即可进入。
 
+### 标签筛选索引
+
+在 HBuilderX 中右键点击 `uni_modules/uni-media-library/uniCloud/database/uni-media-library.index.json`，选择「初始化云数据库索引」。该文件为 `tags` 字段配置了独立的 `array` 类型非唯一索引，供标签筛选使用。已有项目如果已创建相同索引，无需重复创建。
+
 ### 前端组件使用
 
 > 媒体库可做为独立的组件使用，例如文章封面可以通过媒体库组件来选择图片，不需要每次都重新上传图片。
@@ -56,6 +61,55 @@ uni-media-library 标签，以使用媒体库组件。
 </template>
 ```
 
+#### 音频上传和选择
+
+在 Web 管理后台进入「媒体库 → 上传」，选择「音频」或「全部」，可以点击选择、拖拽或粘贴文件。支持 MP3、WAV、M4A、AAC、OGG、FLAC，支持内置存储和七牛扩展存储。
+
+音频列表和详情使用插件内置的统一封面，封面上显示名称、格式和时长。点击音频卡片即可在详情中试听。浏览器能否试听取决于音频编码和浏览器支持情况。媒体库保留原文件，不进行转码。读取时长失败时仍可上传，时长记为 `0`，封面显示 `--:--`。
+
+只允许选择一个音频文件时，可使用以下写法。
+
+```vue
+<template>
+  <uni-media-library
+    mode="picker"
+    :media-tabs="['audio']"
+    :selected-count="1"
+    @onInsert="onInsert"
+  ></uni-media-library>
+</template>
+
+<script>
+export default {
+  methods: {
+    onInsert([audio]) {
+      console.log(audio.src, audio.originalName, audio.fileType, audio.duration)
+    }
+  }
+}
+</script>
+```
+
+如需限定多种类型，可传入 `['image', 'video']` 或 `['image', 'audio']`。省略 `media-tabs` 或传入空数组时显示全部分类。包含 `all` 时「全部媒体」和上传入口允许所有类型。
+
+从旧版升级时，请同步部署 `uni-media-library` 表的 Schema、Schema 扩展和 `uni-media-library-co` 云对象。已有图片和视频无需迁移。
+
+#### 批量上传与重试
+
+在 Web 管理后台可以一次选择多个图片、视频或音频文件，也可以拖入文件，或在免费素材库选中多项后点击「添加到上传列表」。点击「开始上传」后，每个文件独立显示进度，上传完成后立即入库。单个文件失败不影响其他任务。
+
+在 [uni-config-center 的媒体库配置文件](#co-config) 顶层设置 `uploadConcurrency`，控制每个上传列表同时处理的文件数。例如，同时处理 5 个文件可使用以下配置。
+
+```json
+{
+  "uploadConcurrency": 5
+}
+```
+
+默认同时处理 3 个文件，设为 `1` 可串行上传。本地文件、免费素材和重试任务共用同一队列，读取文件信息、传输、生成视频封面和保存记录都计入单个任务。任务完成或失败后，队列立即处理下一个文件。修改配置后，重新上传部署 `uni-media-library-co`（包含更新后的 `uni-config-center`），重新进入上传页即可生效。
+
+上传期间会锁定本批次的存储位置和标签。在媒体库内切换分类时，上传会继续，完成后自动更新列表和标签数量。如果提示“保存到媒体库失败”，可在上传页重试，插件会复用已上传的文件和原有标签。重试信息只在当前媒体库组件内保留，刷新浏览器或关闭页面会丢失。
+
 #### API
 
 **UniMediaLibrary Props**
@@ -63,22 +117,27 @@ uni-media-library 标签，以使用媒体库组件。
 |      属性名		      |   类型	   |            默认值	             |                 说明                 |
 |:---------------:|:-------:|:---------------------------:|:----------------------------------:|
 |     mode		      | String	 |          manager	           | 媒体库展示模式；manager: 管理模式，picker: 选择模式 |
-|  media-tabs		   | Array	  | ['all', 'image', 'video']		 |          允许展示那种类型的媒体资源tab          |
+| media-tabs | Array | `[]` | 可选分类为 `all`、`image`、`video`、`audio`，默认显示全部分类 |
 | selected-count	 | Number	 |             -	              |      最大选择数量，仅在mode为picker时有效       |
 
 **UniMediaLibrary Events**
 
 |   事件名    |           说明           |             返回值             |
 |:--------:|:----------------------:|:---------------------------:|
-| onInsert | 在picker模式下，选择图片插入后触发事件 | Array\<SelectedMediaItems\> |
+| onInsert | 在 picker 模式下点击「插入媒体」时触发 | Array\<SelectedMediaItems\> |
 
 **SelectedMediaItems 说明**
 
 |  属性名  |   类型   | 默认值 |               说明                |
 |:-----:|:------:|:---:|:-------------------------------:|
-| type  | String |  -  |             媒体资源类型              |
+| type | String | - | `image`、`video` 或 `audio` |
+| originalName | String | - | 原始文件名 |
+| fileType | String | - | 文件格式，如 `mp3` |
+| size | Number | - | 文件大小，单位为字节 |
+| duration | Number | - | 音视频时长，单位为秒 |
+| resolution | Object | - | 图片或视频的宽高 |
 |  src  | String |  -  |             媒体资源地址              |
-| cover | String |  -  | 媒体资源封面；如媒体类型是视频时返回视频封面（腾讯云没有封面） |
+| cover | String |  -  | 图片或视频封面地址，音频使用内置封面，不返回封面地址 |
 |  alt  | String |  -  |  用于图片加载失败时的替代文字；常用于插入富文本编辑器时使用  |
 
 ### 云对象 (uni-media-library-co)
@@ -97,6 +156,8 @@ uni-media-library的云端配置文件统一使用[uni-config-center](https://un
 
 ```json
 {
+  // 每个上传列表同时处理的文件数，默认为 3
+  "uploadConcurrency": 3,
   // 加载媒体库列表时是否启用缩略图规则
   "cropMediaAssets": false,
   // 扩展存储配置；不配置时仅使用内置存储
@@ -143,6 +204,7 @@ uni-media-library的云端配置文件统一使用[uni-config-center](https://un
 
 | 字段 | 类型 | 必填 | 说明 |
 |:--:|:--:|:--:|:--|
+| uploadConcurrency | Number | 否 | 每个上传列表的并发文件数。填写正整数，未配置或无效时使用 `3`，`1` 表示串行 |
 | cropMediaAssets | Boolean | 否 | 是否在读取媒体库列表时启用缩略图规则，用于优化图片加载速度和减少原图流量 |
 | extStorage | Object | 否 | 扩展存储配置；不配置时仅使用内置存储 |
 | extStorage.provider | String | 使用扩展存储时必填 | 扩展存储服务商，目前仅支持 `qiniu` |
@@ -208,14 +270,15 @@ await uniMediaLibrary.report({
 |     参数名      |   类型   | 必填 |        说明         |
 |:------------:|:------:|:--:|:-----------------:|
 |     src      | String | 是  |      媒体资源地址       |
-|     type     | String | 是  |      媒体资源类型       |
+|     type     | String | 是  | `image`、`video` 或 `audio` |
 |    cover     | String | 否  |      媒体资源封面       |
 | originalName | String | 否  |       原始文件名       |
 |   fileType   | String | 否  |       文件类型        |
 |     size     | Number | 否  |       文件大小        |
 |  resolution  | Object | 否  | 分辨率；见Resolution说明 |
-|   duration   | String | 否  |        时长         |
+|   duration   | Number | 否  | 音视频时长，单位为秒 |
 |  uploadUser  | String | 否  |     上传用户的用户id     |
+| uploadId | String | 否 | 单个文件的上传任务 ID。相同存储、文件地址和任务 ID 重试时仅保留一条记录 |
 | storageProvider | String | 否 | 存储服务提供商；`internal`: 内置存储，`ext-qiniu`: 七牛扩展存储，默认 `internal` |
 | tags | Array<string> | 否 | 关联的标签ID列表 |
 
@@ -250,16 +313,19 @@ await uniMediaLibrary.deleteMedia({
 |   参数名    |      类型       | 必填 |    说明    |
 |:--------:|:-------------:|:--:|:--------:|
 | mediaIds | Array<string> | 是  | 媒体资源id列表 |
+| deleteOriginalFile | Boolean | 否 | 默认 `true`，传入 `false` 时只删除媒体记录 |
 
 **返回值**
 
 |   参数名   |   类型   | 说明  |
 |:-------:|:------:|:---:|
-| errCode | Number | 状态码 |
+| errCode | Number / String | 成功为 `0`，失败时返回错误码 |
+| errMsg | String | 失败时的提示信息 |
 
 **注意**
 
-- 删除媒体资源时将会同时删除云存储文件，删除后将无法恢复，请谨慎操作。
+- 默认同时删除源文件及视频封面，文件删除后无法恢复。
+- 只有数据库确认删除后才会清理云存储。部分文件清理失败时，插件会尝试恢复对应记录，刷新列表后可重试。若收到 `RESTORE_FAILED`，请根据云对象日志核对未清理的文件。
 
 ### uni-media-library Schema 扩展
 

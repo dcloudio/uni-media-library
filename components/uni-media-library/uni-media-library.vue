@@ -17,7 +17,8 @@
 						:class="{active: currentMenu === 'media' && currentTab === tab.key}"
 						@click="selectMenu('media', tab.key)"
 					>
-						<text :class="getTabIcon(tab.key)" class="menu-icon"></text>
+						<audio-icon v-if="tab.key === 'audio'" class="menu-icon"></audio-icon>
+						<text v-else :class="getTabIcon(tab.key)" class="menu-icon"></text>
 						<text>{{ tab.label }}</text>
 					</view>
 				</view>
@@ -142,30 +143,35 @@
 					</view>
 				</template>
 
-				<template v-else-if="currentMenu === 'upload'">
-						<view class="other-view-wrapper">
-							<view class="top-nav">
-							<view v-if="!showSidebar" class="toggle-sidebar-btn" @click="toggleSidebar">
-								<text class="ri-side-bar-line sidebar-toggle-icon"></text>
-							</view>
-							<view class="nav-title">上传</view>
+				<!-- 后台上传期间保留组件，接收完成通知并保留失败项供重试。 -->
+				<view
+					v-if="currentMenu === 'upload' || uploadState !== 'idle'"
+					v-show="currentMenu === 'upload'"
+					class="other-view-wrapper"
+				>
+					<view class="top-nav">
+						<view v-if="!showSidebar" class="toggle-sidebar-btn" @click="toggleSidebar">
+							<text class="ri-side-bar-line sidebar-toggle-icon"></text>
 						</view>
-						<view class="other-view-content">
-							<media-upload
-								ref="mediaUpload"
-								:show-storage-selector="true"
-								:current-storage-provider="currentStorageProvider"
-								:media-tabs="mediaTabs"
-								:tags="tagsList"
-								@onStorageChange="onStorageBucketChange"
-								@onUploadSuccess="onUploadSuccess"
-								@tagsChanged="onTagsChanged"
-							></media-upload>
-						</view>
+						<view class="nav-title">上传</view>
 					</view>
-				</template>
+					<view class="other-view-content">
+						<media-upload
+							ref="mediaUpload"
+							:show-storage-selector="true"
+							:current-storage-provider="currentStorageProvider"
+							:visible="currentMenu === 'upload'"
+							:media-tabs="mediaTabs"
+							:tags="tagsList"
+							@onStorageChange="onStorageBucketChange"
+							@onUploadSuccess="onUploadSuccess"
+							@uploadStateChange="onUploadStateChange"
+							@tagsChanged="onTagsChanged"
+						></media-upload>
+					</view>
+				</view>
 
-				<template v-else-if="currentMenu === 'tags'">
+				<template v-if="currentMenu === 'tags'">
 						<view class="other-view-wrapper">
 							<view class="top-nav">
 							<view v-if="!showSidebar" class="toggle-sidebar-btn" @click="toggleSidebar">
@@ -190,9 +196,14 @@ import ImageLibraryLogos from '../image-library-logos'
 import MediaUpload from "../media-upload/index.vue";
 import MediaButton from "../media-button/index.vue";
 import MediaTagPanel from "../media-tag-panel/index.vue";
+import AudioIcon from "../audio-icon/index.vue";
+import {allowedMediaTypes, mediaTypes} from "../../common/media";
 import {getMediaLibraryCo} from "../../common/cloud-object";
 
-const tabs = [{key: "all", label: "全部媒体"}, {key: "image", label: "图片"}, {key: "video", label: "视频"}]
+const tabs = [
+	{key: "all", label: "全部媒体"},
+	...mediaTypes.map(({value, label}) => ({key: value, label}))
+]
 
 const db = uniCloud.database()
 
@@ -205,6 +216,7 @@ export default {
 		selectedCount: { type: Number, default: () => 0 }
 	},
 	components: {
+		AudioIcon,
 		MediaPanel,
 		ImageLibraryPanel,
 		MediaUpload,
@@ -218,6 +230,7 @@ export default {
 			currentTab: "all",
 			currentProvider: "internal",
 			currentStorageProvider: "internal",
+			uploadState: 'idle',
 
 			freeProviders: [],
 			showFreeMedia: true,
@@ -237,7 +250,7 @@ export default {
 		providerName () { const p = this.freeProviders.find(item => item.provider === this.currentProvider); return p ? p.name : '' },
 		currentTabLabel() { const t = this.tabs.find(tab => tab.key === this.currentTab); return t ? t.label : '媒体资源' },
 		currentTagName() { const t = this.tagsList.find(tag => tag._id === this.currentTagId); return t ? t.name : '' },
-		hasFreeProviders() { return this.freeProviders.length > 0 }
+		hasFreeProviders() { return this.freeProviders.length > 0 && allowedMediaTypes(this.mediaTabs).includes('image') }
 	},
 	watch: {
 		mediaTabs() {
@@ -320,13 +333,13 @@ export default {
 			}
 		},
 		selectTag(tag) {
-			this.currentMenu = 'media'
-			this.ensureAllowedTab()
 			if (this.currentTagId === tag._id) {
-				this.currentTagId = null
-			} else {
-				this.currentTagId = tag._id
+				this.clearTagFilter()
+				return
 			}
+			// 标签按全库统计，未开放“全部媒体”的选择器保留当前分类。
+			this.selectMenu('media', 'all')
+			this.currentTagId = tag._id
 		},
 		clearTagFilter() {
 			this.currentTagId = null
@@ -369,6 +382,10 @@ export default {
 			}
 		},
 		onTagsChanged(change = {}) {
+			if (change.type === 'refresh') {
+				this.loadAllTags()
+				return
+			}
 			const syncTags = (updater) => {
 				const next = updater([...(this.tagsList || [])])
 				this.tagsList = next
@@ -423,23 +440,29 @@ export default {
 			if (!mediaPanel) return
 			const selectedMediaItems = mediaPanel.getSelectedMediaItems()
 			if (selectedMediaItems.length <= 0) return
-			const allowAll = !this.mediaTabs.length || this.mediaTabs.includes('all')
+			const allowedTypes = allowedMediaTypes(this.mediaTabs)
 			const mediaList = selectedMediaItems.reduce((list, item) => {
-				if (!allowAll && !this.mediaTabs.includes(item.type)) return list
+				if (!allowedTypes.includes(item.type)) return list
 				list.push({
 					src: item.storageProvider === 'ext-qiniu' ? item.src: item._src,
 					cover: item.storageProvider === 'ext-qiniu' ? item.cover: item._cover,
+					originalName: item.originalName,
+					fileType: item.fileType,
 					resolution: item.resolution,
 					type: item.type, alt: item.alt, size: item.size, duration: item.duration
 				})
 				return list
 			}, [])
-			this.$emit('onInsert', mediaList)
+			if (mediaList.length) this.$emit('onInsert', mediaList)
 		},
 		onStorageBucketChange(provider) {
 			this.currentStorageProvider = provider
 		},
 		onCopyToMediaLibrary(images) {
+			if (this.uploadState !== 'idle') {
+				uni.showToast({ title: '请先完成上传列表中的任务', icon: 'none' })
+				return
+			}
 			const imageLibraryProvider = this.currentProvider
 			this.currentMenu = 'upload'
 			this.$nextTick(() => {
@@ -449,6 +472,14 @@ export default {
 					}
 				}, 100)
 			})
+		},
+		onUploadStateChange({ state, saved }) {
+			this.uploadState = state
+			if (this.currentMenu === 'upload') return
+			if (saved) this.$refs.mediaPanel?.reload()
+			if (state === 'failed') {
+				uni.showToast({ title: '部分文件未保存，请返回上传页重试', icon: 'none' })
+			}
 		},
 		onUploadSuccess() {
 			this.currentMenu = 'media'

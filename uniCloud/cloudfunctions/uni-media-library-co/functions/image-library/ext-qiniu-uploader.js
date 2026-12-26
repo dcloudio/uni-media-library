@@ -1,3 +1,4 @@
+const { randomBytes } = require('crypto')
 const config = require('../../common/config')
 
 module.exports = async function (params) {
@@ -59,7 +60,7 @@ module.exports = async function (params) {
   const extStorageManager = config.getExtStorageManager()
 
   const res = await extStorageManager.uploadFile({
-    cloudPath: `uni-media-library/${Date.now()}.${imageDetail.fileType}`,
+    cloudPath: `uni-media-library/${randomBytes(16).toString('hex')}.${imageDetail.fileType}`,
     fileContent: response.data,
     allowUpdate: false
   })

@@ -1,5 +1,4 @@
-const fs = require('fs')
-// const stream = require("stream")
+const { randomBytes } = require('crypto')
 const config = require('../../common/config')
 
 module.exports = async function (params) {
@@ -46,7 +45,7 @@ module.exports = async function (params) {
   }
 
   const res = await uniCloud.uploadFile({
-    cloudPath: `uni-media-library/${Date.now()}.${imageDetail.fileType}`,
+    cloudPath: `uni-media-library/${randomBytes(16).toString('hex')}.${imageDetail.fileType}`,
     fileContent: isAliyun ? response.data: response.res
   })
 

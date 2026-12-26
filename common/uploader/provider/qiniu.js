@@ -15,7 +15,7 @@ class QiniuUploadProvider extends BaseProvider {
         this.emit('progress', file)
 
         const optionsRes = await uniMediaLibraryCo.getUploadFileOptions({
-          cloudPath: `uni-media-library/${Date.now()}.${ext}`
+          cloudPath: this.createCloudPath(ext)
         })
 
         await new Promise((resolve, reject) => {
@@ -77,12 +77,7 @@ class QiniuUploadProvider extends BaseProvider {
           storageProvider: 'ext-qiniu'
         })
 
-        if (!result.data.fileID) {
-          file.setStatus('failed')
-          file.setError(new Error('上传失败'))
-          this.emit('error', file)
-          return
-        }
+        if (!result.data?.fileID) throw new Error(result.errMsg || '上传失败')
 
         file.setStatus('uploaded')
         file.setUrl(result.data.fileID)
@@ -114,7 +109,7 @@ class QiniuUploadProvider extends BaseProvider {
 
     try {
       const optionsRes = await uniMediaLibraryCo.getUploadFileOptions({
-        cloudPath: `uni-media-library/video-cover-${Date.now() + Math.round(Math.random() * 10000)}.jpg`
+        cloudPath: this.createCloudPath('jpg', 'video-cover-')
       })
 
       await new Promise((resolve, reject) => {

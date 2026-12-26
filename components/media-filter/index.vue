@@ -10,7 +10,7 @@
 				v-model="keyword"
 				class="search-input"
 				suffixIcon="search"
-				placeholder="搜索所有媒体..."
+				placeholder="搜索文件名或描述..."
 				@iconClick="search"
 				@confirm="search"
 			></uni-easyinput>
@@ -103,6 +103,7 @@ export default {
 			keyword: '',
 			lastKeyword: '',
 			deleteOriFileChecked: true,
+			deleting: false,
 			selectedTagIds: []
 		}
 	},
@@ -111,7 +112,7 @@ export default {
 			this.deleteOriFileChecked = !this.deleteOriFileChecked
 		},
 		close() {
-			this.$refs.popup.close()
+			this.$refs.popup?.close()
 			this.deleteOriFileChecked = true
 		},
 		search() {
@@ -150,6 +151,7 @@ export default {
 			this.closeTagPopup()
 		},
 		async confirm() {
+			if (this.deleting) return
 			if (this.selectedCount > 50) {
 				uni.showToast({
 					title: '每次最多删除50项媒体资源',
@@ -158,20 +160,29 @@ export default {
 				return
 			}
 
-			const uniMediaLibraryCo = getMediaLibraryCo({
-				loadingOptions: {
-					title: "正在删除",
-					mask: true
-				}
-			})
 			const mediaIds = this.selectMediaItems.map(item => item._id)
-			await uniMediaLibraryCo.deleteMedia({
-				mediaIds,
-				deleteOriginalFile: this.deleteOriFileChecked
-			})
-
-			this.$emit('onDeleteSelect', mediaIds)
-			this.deleteOriFileChecked = true
+			this.deleting = true
+			uni.showLoading({ title: '正在删除', mask: true })
+			try {
+				const res = await getMediaLibraryCo().deleteMedia({
+					mediaIds,
+					deleteOriginalFile: this.deleteOriFileChecked
+				})
+				if (res.errCode) throw res
+			} catch (error) {
+				console.error('删除媒体失败', error)
+				uni.showModal({
+					title: '删除未完成',
+					content: error.errMsg || '请核对刷新后的列表并重试',
+					showCancel: false
+				})
+			} finally {
+				uni.hideLoading()
+				this.deleting = false
+				this.close()
+				// 批量删除可能部分成功，重新读取实际结果。
+				this.$emit('onDeleteSelect')
+			}
 		}
 	}
 }

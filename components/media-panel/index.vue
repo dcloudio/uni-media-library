@@ -10,7 +10,7 @@
 							:tags="tags"
 							@onSearch="onSearchEvent"
 							@onCancelSelect="() => $refs.mediaList.cancelAllSelected()"
-							@onDeleteSelect="(e) => $refs.mediaList.deleteSelectedMedia(e)"
+							@onDeleteSelect="onDeleteComplete"
 							@onBatchSetTags="onBatchSetTags"
 						></media-filter>
 						<media-list
@@ -30,8 +30,8 @@
 							:current-media="currentMedia"
 							:storage-provider="storageProvider"
 							:tags="tags"
-							@tagsChanged="$emit('tagsChanged', $event)"
-							@cropUploaded="onCropUploaded"
+							@tagsChanged="onMediaTagsChanged"
+							@cropUploaded="reload"
 						></media-info>
 					</view>
 				</view>
@@ -66,7 +66,7 @@ export default {
 		}
 	},
 	emits: ['onUploadMedia', 'tagsChanged'],
-	expose: ['getSelectedMediaItems'],
+	expose: ['getSelectedMediaItems', 'reload'],
 	components: {
 		MediaList,
 		MediaFilter,
@@ -101,8 +101,16 @@ export default {
 				addedTagCounts: result?.addedTagCounts || {}
 			})
 		},
-		onCropUploaded() {
-			this.$refs.mediaList && this.$refs.mediaList.loadMediaList(true)
+		onMediaTagsChanged(change) {
+			this.$emit('tagsChanged', change)
+			if (change.delta < 0 && change.tagId === this.tagFilter) this.reload()
+		},
+		onDeleteComplete() {
+			this.reload()
+			this.$emit('tagsChanged', { type: 'refresh' })
+		},
+		reload() {
+			this.$refs.mediaList?.loadMediaList(true)
 		},
 		getSelectedMediaItems() {
 			return this.selectedMediaItems
