@@ -429,6 +429,7 @@ export default {
 				list.push({
 					src: item.storageProvider === 'ext-qiniu' ? item.src: item._src,
 					cover: item.storageProvider === 'ext-qiniu' ? item.cover: item._cover,
+					resolution: item.resolution,
 					type: item.type, alt: item.alt, size: item.size, duration: item.duration
 				})
 				return list
